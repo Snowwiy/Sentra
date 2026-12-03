@@ -80,6 +80,34 @@ administrativa: [docs/discovery.md](discovery.md).
 Payloads and error format: [docs/agent-protocol.md](agent-protocol.md). Interactive docs at
 `/docs` in development.
 
+## Fase 7G (server 0.10.0)
+
+SOAR y respuesta de red controlada. Detalle en [fase-7g.md](fase-7g.md) y sus documentos.
+Toda mutación lleva la `version` leída (409 `network_control_conflict` si cambió).
+
+- `GET /network-response/catalog?asset_id=&site_id=`, `GET /network-response/controls`
+  (`state`, `incident_id`, `asset_id`, `control_type`, `limit`, `offset`),
+  `GET /network-response/controls/{id}` (`network_controls:read`).
+- `POST /network-response/incidents/{id}/preview`, `POST /network-response/incidents/{id}/controls`
+  (`idempotency_key`, `submit`), `PATCH /network-response/controls/{id}`,
+  `POST /network-response/controls/{id}/submit`, `POST /network-response/controls/{id}/cancel`,
+  `GET /network-response/incidents/{id}/proposals?scenario=`,
+  `POST /network-response/incidents/{id}/drafts` (`network_controls:request`).
+- `POST /network-response/controls/{id}/approve` (con `material_hash`) y `/reject`
+  (`network_controls:approve`; nunca el solicitante).
+- `POST /network-response/controls/{id}/dispatch`, `/simulate`, `/revert`, `/manual-report`
+  (`network_controls:execute`).
+- `GET/POST /network-response/protected-ranges`, `DELETE /network-response/protected-ranges/{id}`
+  (`network_controls:policy` para escribir).
+- `GET/POST /network-response/adapters`, `GET/PATCH /network-response/adapters/{id}`,
+  `PUT /network-response/adapters/{id}/credential`, `POST /network-response/adapters/{id}/test`,
+  `/enable`, `/disable` (`network_adapters:manage`). La credencial nunca se devuelve.
+- Agente 0.8.0: el heartbeat incluye el estado del helper `sentra-netcontrol` y sus reglas; las
+  órdenes firmadas viajan por la cola de comandos de Response (`netcontrol_apply`,
+  `netcontrol_revert`).
+- `GET /live/stream`: canal nuevo `containment` (`network_controls:read`); cursor
+  `d-a-i-s-c`.
+
 ## Fase 7F (server 0.9.0)
 
 Integración SIEM y Live SOC. Detalle en [fase-7f.md](fase-7f.md),

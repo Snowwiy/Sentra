@@ -83,3 +83,10 @@ Con `incident_id` el run y sus ejecuciones quedan en el timeline del incidente
 | Ver playbooks y runs | `response:read` (todos los roles) |
 | Preview y ejecutar | `response:execute` + permisos de todos los pasos |
 | Crear, editar, activar, desactivar, cancelar runs | `response:manage` (admin) |
+
+## Fase 7G: playbooks `contain_*`
+
+Siete playbooks integrados (uno por escenario SOAR) reúnen contexto de solo lectura y terminan
+con `prepare_network_containment`, que solo crea borradores de controles de red en el caso.
+Ningún paso de categoría `containment` o `forensic` puede estar en un playbook. Ver
+[fase-7g-playbooks.md](fase-7g-playbooks.md).

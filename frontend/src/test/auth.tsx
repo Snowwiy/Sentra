@@ -20,6 +20,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "ndr:read",
     // Fase 7F: fuentes SIEM y agregados.
     "siem:read",
+    // Fase 7G: bandeja e historial de controles de red.
+    "network_controls:read",
   ],
   analyst: [
     "monitoring:read",
@@ -56,6 +58,9 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     // Fase 7F: SIEM, fuentes y eventos.
     "siem:read",
     "siem:evidence",
+    // Fase 7G: proponer controles de red (nunca aplicarlos).
+    "network_controls:read",
+    "network_controls:request",
   ],
   admin: [
     "monitoring:read",
@@ -122,6 +127,12 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "siem:read",
     "siem:evidence",
     "siem:manage",
+    // Fase 7G: SOAR (todo).
+    "network_controls:read",
+    "network_controls:request",
+    "network_controls:policy",
+    "network_controls:execute",
+    "network_adapters:manage",
   ],
 };
 

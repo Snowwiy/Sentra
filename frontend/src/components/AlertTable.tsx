@@ -21,6 +21,7 @@ export const RULE_LABELS: Record<AlertRule, string> = {
   risk_critical: "Riesgo crítico",
   vulnerability: "Vulnerabilidad",
   isolation_state: "Estado de aislamiento incierto",
+  network_control_state: "Control de red incierto",
 };
 
 const SEVERITY_LABELS: Record<AlertSeverity, string> = {

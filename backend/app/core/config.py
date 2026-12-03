@@ -676,6 +676,46 @@ class Settings(BaseSettings):
     # Cada cuánto el job response-engine caduca comandos y avanza playbooks.
     response_sweep_interval_seconds: int = Field(default=15, ge=5, le=3600)
 
+    # --- Fase 7G: SOAR y respuesta de red controlada (docs/fase-7g.md) ----------------------
+    # Apagado (por defecto): solo existen solicitudes en modo manual (instrucciones para el
+    # operador). Ningún ejecutor recibe nada, ni siquiera un dry_run. Encenderlo no activa
+    # ningún ejecutor: cada uno exige además su propia política local habilitada.
+    network_response_enabled: bool = False
+    # Duración máxima de un control aplicado. El ejecutor tiene su propio tope local.
+    network_response_max_duration_minutes: int = Field(default=240, ge=5, le=1440)
+    # Redes que ningún control puede bloquear, además de las declaradas por un admin en la
+    # consola (gateway, DNS, gestión...). Lista separada por comas: "10.0.0.1,10.0.10.0/24".
+    network_response_protected_cidrs: str = ""
+    # Direcciones del servidor Sentra (si no se fijan, solo las que resuelve su nombre de host).
+    # Bloquearlas dejaría a los agentes sin poder recibir la reversión.
+    network_response_server_addresses: str = ""
+    # Controles vivos (aprobados, aplicándose, aplicados...) por activo.
+    network_response_max_active_per_asset: int = Field(default=20, ge=1, le=200)
+    # 7G.2: plazo para decidir una solicitud enviada (pending_approval -> expired).
+    network_response_request_ttl_minutes: int = Field(default=240, ge=5, le=10080)
+    # 7G.2: plazo para despachar un control ya aprobado. Una aprobación vieja no debe aplicar
+    # algo cuando el contexto del incidente ya cambió (approved -> expired).
+    network_response_approval_ttl_minutes: int = Field(default=60, ge=5, le=1440)
+    # 7G.2: aprobaciones de personas DISTINTAS del solicitante para controles de riesgo alto o
+    # crítico. 2 = aprobación dual. Bajarlo a 1 es una decisión consciente para instalaciones
+    # con un solo administrador y queda en la evidencia de cada control.
+    network_response_high_risk_approvals: int = Field(default=2, ge=1, le=3)
+    # 7G.3: fichero de claves maestras de firma de las órdenes al helper sentra-netcontrol
+    # (formato kid:base64, como SNMP_CREDENTIAL_KEY_FILE). Vacío = ningún control gestionado
+    # o dry_run llega a un equipo (fallo cerrado). Crear con: python -m app.cli netcontrol-keygen
+    network_response_signing_key_file: str = ""
+    # 7G.4: fichero de claves (mismo formato) que cifra las credenciales de los adaptadores
+    # perimetrales. Vacío = no se pueden guardar credenciales ni usar adaptadores.
+    # Crear con: python -m app.cli network-adapter-keygen
+    network_adapter_key_file: str = ""
+    # 7G.4: hosts a los que un adaptador puede conectarse (anti-SSRF), separados por comas:
+    # nombres exactos (fw.lab.local) o direcciones/redes (192.0.2.1, 10.20.0.0/24). Vacío =
+    # ningún adaptador puede guardarse ni usarse. Un nombre debe resolver a direcciones que no
+    # sean loopback, enlace local ni metadatos de nube.
+    network_adapter_allowed_hosts: str = ""
+    # 7G.4: tiempo máximo de cada petición a un adaptador.
+    network_adapter_timeout_seconds: int = Field(default=10, ge=2, le=60)
+
     # --- Fase 5E: Reporting y exportación de evidencia (docs/reporting.md) ------------------
     # Generación server-side de informes (HTML, PDF, CSV y paquete de evidencia) solo con
     # datos de Sentra: sin IA, sin Internet. Apagado: la API responde 409 reports_disabled
@@ -931,6 +971,9 @@ class Settings(BaseSettings):
     # Atraso máximo que se reenvía al reconectar; por encima se salta al presente y se avisa
     # (estado degraded con motivo backlog_skipped): nunca se acumula en memoria.
     live_backlog_limit: int = Field(default=500, ge=10, le=10_000)
+    # Fase 7G.7: segundos que una conexión sigue buscando una fila con id menor que su cursor
+    # que aún no estaba confirmada (huecos de commit). 0 desactiva el seguimiento.
+    live_gap_seconds: int = Field(default=60, ge=0, le=600)
 
     # Logs: json (una línea por evento, para journald/SIEM) o text (lectura humana en consola).
     log_format: Literal["json", "text"] = "json"
@@ -954,6 +997,17 @@ class Settings(BaseSettings):
     pg_bin_dir: str | None = None
     # frontend/dist que sirve el reverse proxy; solo lo comprueba `production-check`.
     frontend_dist_dir: str | None = None
+
+    @field_validator("network_response_protected_cidrs", "network_response_server_addresses")
+    @classmethod
+    def _check_network_response_lists(cls, value: str, info: ValidationInfo) -> str:
+        for item in parse_name_list(value):
+            try:
+                ipaddress.ip_network(item, strict=False)
+            except ValueError:
+                setting = (info.field_name or "").upper()
+                raise ValueError(f"{setting} has an invalid address: {item!r}") from None
+        return value
 
     @field_validator("trusted_proxies", "metrics_allowed_networks")
     @classmethod

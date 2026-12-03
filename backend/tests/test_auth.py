@@ -194,6 +194,8 @@ def test_login_sets_a_secure_cookie_and_restores_via_me(db: Session, anonymous: 
         "ndr:read", "ndr:evidence", "ndr:triage",
         # Fase 7F: SIEM, fuentes, agregados y eventos (registrar fuentes es solo admin).
         "siem:read", "siem:evidence",
+        # Fase 7G: respuesta de red controlada (aprobar y ejecutar es solo admin).
+        "network_controls:read", "network_controls:request",
     }  # fmt: skip
     cookie = response.headers["set-cookie"]
     assert cookie.startswith(f"{COOKIE}=sentra_s_")
@@ -474,6 +476,8 @@ def test_role_permissions_are_least_privilege() -> None:
         Permission.NDR_READ,
         # Fase 7F: fuentes SIEM y agregados, sin eventos individuales.
         Permission.SIEM_READ,
+        # Fase 7G: catálogo, bandeja e historial de controles de red (sin ejecutar nada).
+        Permission.NETWORK_CONTROLS_READ,
     }  # fmt: skip
     writes = set(Permission) - reads
     assert ROLE_PERMISSIONS[Role.VIEWER] == reads
@@ -492,6 +496,7 @@ def test_role_permissions_are_least_privilege() -> None:
         Permission.TOOLS_READ, Permission.TOOLS_EXECUTE,
         Permission.NDR_READ, Permission.NDR_EVIDENCE, Permission.NDR_TRIAGE,
         Permission.SIEM_READ, Permission.SIEM_EVIDENCE,
+        Permission.NETWORK_CONTROLS_READ, Permission.NETWORK_CONTROLS_REQUEST,
     }  # fmt: skip
     # Fase 7E: aprobar la captura NDR de un sensor, solo admin.
     assert Permission.NDR_MANAGE not in ROLE_PERMISSIONS[Role.ANALYST]
@@ -509,6 +514,11 @@ def test_role_permissions_are_least_privilege() -> None:
     # solo admin.
     assert Permission.TOOLS_MANAGE not in ROLE_PERMISSIONS[Role.ANALYST]
     assert Permission.NETWORK_CONTROLS_APPROVE not in ROLE_PERMISSIONS[Role.ANALYST]
+    # Fase 7G: redes protegidas, solo admin.
+    assert Permission.NETWORK_CONTROLS_POLICY not in ROLE_PERMISSIONS[Role.ANALYST]
+    # Fase 7G: enviar o revertir controles aprobados y gestionar adaptadores, solo admin.
+    assert Permission.NETWORK_CONTROLS_EXECUTE not in ROLE_PERMISSIONS[Role.ANALYST]
+    assert Permission.NETWORK_ADAPTERS_MANAGE not in ROLE_PERMISSIONS[Role.ANALYST]
     # Fase 6E: la telemetría de procesos y las evidencias no las ve un viewer.
     assert Permission.TELEMETRY_READ not in ROLE_PERMISSIONS[Role.VIEWER]
     assert Permission.FORENSICS_READ not in ROLE_PERMISSIONS[Role.VIEWER]
@@ -733,6 +743,8 @@ def _concrete(path: str) -> str:
         "siem_source_id", "event_id",
         # Fase 7F.6: búsquedas guardadas.
         "search_id",
+        # Fase 7G: redes protegidas y adaptadores de red.
+        "range_id", "adapter_id",
     ):  # fmt: skip
         path = path.replace("{" + name + "}", str(uuid4()))
     # Fase 7A: herramientas del registro por identificador estable.

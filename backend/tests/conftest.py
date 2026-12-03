@@ -56,6 +56,21 @@ os.environ["RESPONSE_RESULT_MAX_KB"] = "64"
 os.environ["RESPONSE_OFFLINE_AGENT_POLICY"] = "block"
 os.environ["RESPONSE_MAX_ACTIVE_PER_ASSET"] = "10"
 os.environ["RESPONSE_SWEEP_INTERVAL_SECONDS"] = "15"
+# Fase 7G: respuesta de red con sus valores por defecto (apagada, sin redes protegidas extra),
+# para que un .env de desarrollo con la respuesta encendida no cambie lo que comprueban los
+# tests. Los tests de la respuesta gestionada construyen sus ajustes de forma explícita.
+os.environ["NETWORK_RESPONSE_ENABLED"] = "false"
+os.environ["NETWORK_RESPONSE_MAX_DURATION_MINUTES"] = "240"
+os.environ["NETWORK_RESPONSE_PROTECTED_CIDRS"] = ""
+os.environ["NETWORK_RESPONSE_SERVER_ADDRESSES"] = ""
+os.environ["NETWORK_RESPONSE_MAX_ACTIVE_PER_ASSET"] = "20"
+os.environ["NETWORK_RESPONSE_REQUEST_TTL_MINUTES"] = "240"
+os.environ["NETWORK_RESPONSE_APPROVAL_TTL_MINUTES"] = "60"
+os.environ["NETWORK_RESPONSE_HIGH_RISK_APPROVALS"] = "2"
+os.environ["NETWORK_RESPONSE_SIGNING_KEY_FILE"] = ""
+os.environ["NETWORK_ADAPTER_KEY_FILE"] = ""
+os.environ["NETWORK_ADAPTER_ALLOWED_HOSTS"] = ""
+os.environ["NETWORK_ADAPTER_TIMEOUT_SECONDS"] = "10"
 # Fase 5E: Reporting con sus valores por defecto, por la misma razón. Los artefactos van a
 # una carpeta temporal propia de la sesión de tests (fuera del repositorio, como exige el
 # almacenamiento), nunca a la carpeta de informes real del desarrollador.
@@ -236,6 +251,7 @@ os.environ["LIVE_REVALIDATE_SECONDS"] = "30"
 os.environ["LIVE_MAX_STREAMS_PER_USER"] = "3"
 os.environ["LIVE_MAX_STREAMS"] = "50"
 os.environ["LIVE_BACKLOG_LIMIT"] = "500"
+os.environ["LIVE_GAP_SECONDS"] = "60"
 os.environ["SIEM_LAG_DEGRADED_SECONDS"] = "900"
 os.environ["SIEM_UPLOAD_MAX_RECORDS"] = "5000"
 

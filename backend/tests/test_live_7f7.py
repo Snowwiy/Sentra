@@ -123,7 +123,14 @@ def test_resume_delivers_real_rows_with_cursors(client: TestClient, db: Session)
     messages = read(client, headers={"Last-Event-ID": "d0-a0-i0-s0"})
     events = [m["event"] for m in messages]
     assert events[0] == "status" and messages[0]["data"]["state"] == "catching_up"
-    assert set(messages[0]["data"]["channels"]) == {"detection", "alert", "incident", "siem"}
+    # 7G.7 añade el canal containment (network_controls:read).
+    assert set(messages[0]["data"]["channels"]) == {
+        "detection",
+        "alert",
+        "incident",
+        "siem",
+        "containment",
+    }
     [det] = [m for m in messages if m["event"] == "detection"]
     assert det["data"]["id"] == str(detection.public_id) and det["data"]["severity"] == "high"
     # Solo campos de catálogo: los detalles de la detección no viajan por el stream.
@@ -139,12 +146,21 @@ def test_resume_delivers_real_rows_with_cursors(client: TestClient, db: Session)
 
 
 def test_new_rows_arrive_while_connected(client: TestClient, engine: Engine, db: Session) -> None:
-    _fast(client, live_max_stream_seconds=2)
+    _fast(client, live_max_stream_seconds=3)
     asset = _asset(db, _site(db, client), "10.70.0.21")
+    app: Any = client.app
 
     def later() -> None:
+        # 7G.7: se espera a que el stream esté abierto antes de insertar. Con la máquina
+        # cargada, insertar a ciegas a los 0,5 s podía caer antes de leer el presente
+        # (la fila quedaba por debajo del cursor inicial y el test fallaba sin motivo).
+        for _ in range(100):
+            slots = getattr(app.state, "live_slots", None)
+            if slots is not None and slots.total > 0:
+                break
+            threading.Event().wait(0.05)
+        threading.Event().wait(0.8)
         with sessionmaker(bind=engine)() as other:
-            threading.Event().wait(0.5)
             _alert(other, asset.id, "CPU alta")
 
     worker = threading.Thread(target=later)
@@ -164,7 +180,12 @@ def test_viewer_gets_no_siem_channel(client: TestClient, engine: Engine) -> None
     messages = read(client, headers={"Last-Event-ID": "d0-a0-i0-s0"})
     assert "siem" not in messages[0]["data"]["channels"]
     assert [m for m in messages if m["event"] == "siem"] == []
-    assert allowed_channels(permissions_for(Role.VIEWER)) == ("detection", "alert", "incident")
+    assert allowed_channels(permissions_for(Role.VIEWER)) == (
+        "detection",
+        "alert",
+        "incident",
+        "containment",
+    )
 
 
 def test_hostile_text_cannot_inject_sse_fields(client: TestClient, db: Session) -> None:

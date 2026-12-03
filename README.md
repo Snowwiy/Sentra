@@ -33,11 +33,11 @@ Cada componente tiene su versión; no hay una versión global.
 
 | Componente | Versión | Notas |
 | --- | --- | --- |
-| Servidor (backend) | 0.9.0 | API `/api/v1` |
-| Frontend | 0.9.0 | Requiere servidor 0.9.0 |
-| Agente | 0.7.1 | Compatible con servidores anteriores |
+| Servidor (backend) | 0.10.0 | API `/api/v1` |
+| Frontend | 0.10.0 | Requiere servidor 0.10.0 |
+| Agente | 0.8.0 | Helper opcional `sentra-netcontrol`; compatible con servidores anteriores |
 | Sensor | 0.9.0 | Compatible con servidores anteriores |
-| Migraciones Alembic | 0059 | Siguiente libre: 0060 |
+| Migraciones Alembic | 0063 | Siguiente libre: 0064 |
 
 Cruces de versiones: [docs/compatibility-matrix.md](docs/compatibility-matrix.md).
 
@@ -46,8 +46,8 @@ Cruces de versiones: [docs/compatibility-matrix.md](docs/compatibility-matrix.md
 | Fase | Estado |
 | --- | --- |
 | 1-6E | Completadas y publicadas (inventario, detección, riesgo, IA local opcional, incidentes, producción, reglas Sigma, vulnerabilidades, threat intelligence, respuesta, informes, sensores, SNMP, topología, telemetría de endpoint, forense y aislamiento seguro) |
-| 7A-7E | Completadas: Analyst Tool Engine, hub Red, tareas y controles en los casos, atribución de detecciones, Analyst Console, modelo open-weight, endurecimiento de identidad y transporte (7D) y NDR pasivo (7E) |
-| **7F** | **Completada en esta entrega**, pendiente de validación en Windows y con integraciones reales: integración SIEM (Syslog, Suricata, Zeek, Wazuh), correlación multifuente, hunting e investigación, y Live SOC en directo ([docs/fase-7f.md](docs/fase-7f.md)) |
+| 7A-7F | Completadas: Analyst Tool Engine, hub Red, tareas y controles en los casos, atribución de detecciones, Analyst Console, modelo open-weight, endurecimiento de identidad y transporte (7D), NDR pasivo (7E) e integración SIEM con Live SOC (7F) |
+| **7G** | **Completada en esta entrega**, probada solo con simulación y pendiente de QA física: SOAR y respuesta de red controlada (catálogo cerrado, aprobación dual, helper de equipo, adaptador OPNsense experimental, playbooks que solo preparan borradores, consola SOAR) ([docs/fase-7g.md](docs/fase-7g.md)) |
 
 ## 6. Funcionalidades implementadas
 
@@ -96,7 +96,18 @@ Cruces de versiones: [docs/compatibility-matrix.md](docs/compatibility-matrix.md
   por tiempo; atribución conservadora a activos.
 - Búsqueda tipada con búsquedas guardadas, relacionados, línea de tiempo, exportación con
   hashes, añadir a un caso y resumen con IA local de solo lectura.
-- Live SOC: detecciones, alertas, actividad de casos y alertas SIEM en directo por SSE.
+- Live SOC: detecciones, alertas, actividad de casos, alertas SIEM y cambios de controles de
+  red en directo por SSE, sin perder filas confirmadas tarde (7G.7).
+
+**SOAR y respuesta de red (7G)**
+
+- Catálogo cerrado de controles (bloqueo de IP o flujo en el equipo, IP en el perímetro, y
+  planes manuales de DNS, VLAN o contención física) con direcciones protegidas.
+- Aprobación por personas distintas ligada a la huella material, caducidades y revalidación.
+- Helper privilegiado `sentra-netcontrol` (Windows Defender Firewall, nftables) con órdenes
+  firmadas, separado del de aislamiento; adaptador OPNsense experimental; todo apagado por
+  defecto y, en la duda, estado incierto.
+- Escenarios y playbooks que solo preparan borradores; consola SOAR con asistente de 12 pasos.
 
 **Plataforma**
 
@@ -107,8 +118,8 @@ Cruces de versiones: [docs/compatibility-matrix.md](docs/compatibility-matrix.md
 
 ## 7. Funcionalidades planificadas
 
-- Puntos de control de red reales (firewall, DNS o proxy integrados) para aplicar las
-  solicitudes aprobadas; hoy Sentra solo las registra.
+- QA física de la respuesta de red 7G (equipos Windows y Linux, OPNsense de laboratorio);
+  pfSense y DNS solo cuando haya un contrato oficial verificable.
 - MSI firmado del agente; lectura de la API de Wazuh (requiere decidir cómo guardar sus
   credenciales).
 
@@ -380,12 +391,14 @@ Pruebas e2e y de rendimiento contra una instalación de prueba: [qa/README.md](q
 | Detección y riesgo | [motor de detección](docs/detection-engine.md), [reglas personalizadas](docs/custom-detection-rules.md), [Sigma](docs/sigma-support.md), [comportamiento](docs/behavioral-detection.md), [PowerShell](docs/powershell-detections.md), [riesgo](docs/risk-engine.md), [vulnerabilidades](docs/vulnerability-management.md), [threat intelligence](docs/threat-intelligence.md) |
 | Casos y respuesta | [incidentes](docs/incident-management.md), [tareas y controles](docs/case-operations.md), [Analyst Tool Engine](docs/analyst-tool-engine.md), [Response](docs/response-engine.md), [playbooks](docs/playbooks.md), [forense](docs/forensic-investigation.md), [aislamiento](docs/safe-isolation.md) |
 | Panel e informes | [vista de seguridad](docs/security-dashboard.md), [informes](docs/reporting.md), [IA local](docs/ai-security-insights.md), [modelo open-weight](docs/open-weight-model.md), [consola](docs/analyst-console.md), [selectores](docs/contextual-selectors.md), [Fase 7C](docs/fase-7c.md) |
+| SOAR y respuesta de red | [Fase 7G](docs/fase-7g.md), [arquitectura](docs/fase-7g-architecture.md), [aprobaciones](docs/fase-7g-approvals.md), [equipo](docs/fase-7g-endpoint-controls.md), [perímetro](docs/fase-7g-network-adapters.md), [playbooks](docs/fase-7g-playbooks.md), [consola](docs/fase-7g-response-console.md), [seguridad](docs/fase-7g-security.md) |
 | SIEM y Live SOC | [Fase 7F](docs/fase-7f.md), [Syslog](docs/fase-7f-syslog.md), [Suricata](docs/fase-7f-suricata.md), [Zeek](docs/fase-7f-zeek.md), [Wazuh](docs/fase-7f-wazuh.md), [correlación y hunting](docs/fase-7f-correlation.md), [Live SOC](docs/fase-7f-live-soc.md) |
 | Producción | [despliegue](docs/production-deployment.md), [seguridad de red](docs/network-security.md), [copias](docs/backup-restore.md), [observabilidad](docs/observability.md), [autenticación](docs/authentication.md) |
 
 ## 24. Roadmap
 
-1. Validar 7E y 7F en Windows y con integraciones reales (Npcap, Suricata, Zeek, Wazuh,
-   Syslog), según docs/fase-7f-windows-qa.md.
-2. Integración de un punto de control de red real para aplicar solicitudes aprobadas.
+1. Validar 7E, 7F y 7G en Windows y Linux de laboratorio (Npcap, Suricata, Zeek, Wazuh,
+   Syslog, helper `sentra-netcontrol`, OPNsense), según docs/fase-7f-windows-qa.md,
+   docs/fase-7g-windows-qa.md y docs/fase-7g-linux-qa.md.
+2. Decidir el registro automático del servicio `SentraNetControl` en el instalador de Windows.
 3. MSI firmado del agente.

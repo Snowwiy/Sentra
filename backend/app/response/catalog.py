@@ -16,7 +16,7 @@ siempre (nunca hay un stub que pueda ejecutarse).
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, field_validator
@@ -56,6 +56,9 @@ AGENT_COMMAND_TYPES = frozenset(
         # Fase 6E.7: aislamiento (solo si el helper local está instalado, habilitado y sano).
         "isolate_host",
         "release_isolation",
+        # Fase 7G.3: controles de red del equipo (sobre firmado para el helper sentra-netcontrol).
+        "netcontrol_apply",
+        "netcontrol_revert",
     }
 )
 FORENSIC_ACTIONS = frozenset(t for t in AGENT_COMMAND_TYPES if t.startswith("forensic_"))
@@ -118,6 +121,33 @@ class IsolateParams(RequestModel):
 
 class ReleaseParams(RequestModel):
     session_id: UUID
+
+
+class PrepareContainmentParams(RequestModel):
+    """Fase 7G.5: escenario fijo del playbook (sin variables ni plantillas)."""
+
+    scenario: Literal[
+        "ioc_ip",
+        "persistent_comms",
+        "endpoint_compromise",
+        "dns_anomaly",
+        "siem_high_priority",
+        "ndr_correlated",
+        "unauthorized_access",
+    ]
+    execution_mode: Literal["manual", "managed"] = "manual"
+    duration_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class NetControlParams(RequestModel):
+    """Los fija el ejecutor 7G (app/netresponse/endpoint.py), nunca un operador.
+
+    El sobre ya está firmado: el agente lo pasa tal cual y el helper lo valida (firma,
+    claves exactas, caducidad, anti-replay, política local). Aquí solo se acota su tamaño.
+    """
+
+    envelope: dict[str, Any] = Field(max_length=24)
+    signature: str = Field(min_length=40, max_length=64, pattern=r"^[A-Za-z0-9+/=]+$")
 
 
 @dataclass(frozen=True)
@@ -542,6 +572,69 @@ ACTIONS: dict[str, ActionDefinition] = {
             handler=handlers.agent_dispatch,
             precheck=handlers.check_isolation_session,
         ),
+        # --- Fase 7G.5: SOAR de contención (solo borradores) ------------------------------------
+        ActionDefinition(
+            id="prepare_network_containment",
+            name="Preparar contención de red",
+            description="Convierte la evidencia del caso en BORRADORES de controles de red"
+            " (escenario fijo del playbook). No envía a aprobación ni aplica nada.",
+            # "case" y no "containment": solo crea borradores en el caso (los pasos de
+            # contención real están prohibidos en los playbooks).
+            category="case",
+            scope="server",
+            target_type="asset",
+            risk_level="low",
+            permissions=(_READ, Permission.NETWORK_CONTROLS_REQUEST),
+            params_model=PrepareContainmentParams,
+            expected_effect="Borradores en el caso para que una persona los revise, los envíe"
+            " y otras dos los aprueben. Ningún cambio en la red.",
+            handler=handlers.prepare_network_containment,
+            precheck=handlers.check_incident_context,
+        ),
+        # --- Fase 7G.3: controles de red del equipo, solo desde la respuesta de red 7G --------
+        ActionDefinition(
+            id="netcontrol_apply",
+            name="Aplicar control de red en el equipo",
+            description="Bloqueo de una IP o de una comunicación concreta en el firewall del"
+            " equipo, con caducidad. Solo desde un control de red 7G aprobado (aprobación dual"
+            " y revalidación); nunca como ejecución suelta.",
+            category="containment",
+            scope="agent",
+            target_type="asset",
+            risk_level="high",
+            permissions=(Permission.NETWORK_CONTROLS_EXECUTE,),
+            params_model=NetControlParams,
+            expected_effect="El helper sentra-netcontrol valida la orden firmada y su política"
+            " local, añade una regla propia de Sentra y la lee de vuelta.",
+            agent_command="netcontrol_apply",
+            supported_platforms=_POSIX_WINDOWS,
+            destructive=True,
+            requires_confirmation=True,
+            timeout_seconds=180,
+            idempotent=False,
+            handler=handlers.agent_dispatch,
+            precheck=handlers.check_netcontrol_origin,
+        ),
+        ActionDefinition(
+            id="netcontrol_revert",
+            name="Retirar control de red del equipo",
+            description="Retira la regla propia de Sentra de un control de red 7G y comprueba"
+            " que ya no está. Solo desde la respuesta de red 7G.",
+            category="containment",
+            scope="agent",
+            target_type="asset",
+            risk_level="high",
+            permissions=(Permission.NETWORK_CONTROLS_EXECUTE,),
+            params_model=NetControlParams,
+            expected_effect="El equipo recupera la comunicación; las reglas ajenas no se tocan.",
+            agent_command="netcontrol_revert",
+            supported_platforms=_POSIX_WINDOWS,
+            requires_confirmation=True,
+            timeout_seconds=180,
+            idempotent=False,
+            handler=handlers.agent_dispatch,
+            precheck=handlers.check_netcontrol_origin,
+        ),
         ActionDefinition(
             id="kill_process",
             name="Terminar proceso",
@@ -561,8 +654,8 @@ ACTIONS: dict[str, ActionDefinition] = {
         ActionDefinition(
             id="block_network_address",
             name="Bloquear dirección de red",
-            description="Reservada. Cambios de firewall necesitan una arquitectura propia y"
-            " reversible; no existe en 5D.",
+            description="Reservada. Los bloqueos de red se piden como control de red 7G"
+            " (aprobación, firma, verificación y reversión), no como acción suelta.",
             category="containment",
             scope="agent",
             target_type="asset",

@@ -88,6 +88,9 @@ install_lf 0644 "$HERE/sentra-agent.service" "$STAGE/sentra-agent.service"
 # Fase 6E.7: helper de aislamiento opcional (no se habilita al instalar).
 install_lf 0644 "$HERE/sentra-isolation.service" "$STAGE/sentra-isolation.service"
 install_lf 0644 "$HERE/isolation.toml.example" "$STAGE/isolation.toml.example"
+# Fase 7G.3: helper de control de red opcional (tampoco se habilita al instalar).
+install_lf 0644 "$HERE/sentra-netcontrol.service" "$STAGE/sentra-netcontrol.service"
+install_lf 0644 "$HERE/netcontrol.toml.example" "$STAGE/netcontrol.toml.example"
 install -m 0644 "$REPO_DIR/docs/agent-linux-installation.md" "$STAGE/README.md"
 printf 'version=%s\narch=%s\npsutil=%s\n' "$VERSION" "$ARCH" "$(basename "$PSUTIL_WHEEL")" \
   > "$STAGE/VERSION"
@@ -123,6 +126,10 @@ if [ "$BUILD_DEB" = "1" ] && command -v dpkg-deb >/dev/null 2>&1; then
   install_lf 0644 "$HERE/sentra-isolation.service" \
     "$DEB/lib/systemd/system/sentra-isolation.service"
   install_lf 0644 "$HERE/isolation.toml.example" "$DEB/opt/sentra-agent/share/isolation.toml.example"
+  install_lf 0644 "$HERE/sentra-netcontrol.service" \
+    "$DEB/lib/systemd/system/sentra-netcontrol.service"
+  install_lf 0644 "$HERE/netcontrol.toml.example" \
+    "$DEB/opt/sentra-agent/share/netcontrol.toml.example"
   install -m 0644 "$STAGE/README.md" "$DEB/usr/share/doc/sentra-agent/README.md"
   install_lf 0755 "$HERE/debian/sentra-agent-setup" "$DEB/usr/sbin/sentra-agent-setup"
   for script in preinst postinst prerm postrm; do

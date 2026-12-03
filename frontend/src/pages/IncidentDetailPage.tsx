@@ -19,6 +19,7 @@ import {
 } from "../components/incidents/IncidentTabs";
 import { TasksSection } from "../components/incidents/CaseTasks";
 import { NetworkControlsSection } from "../components/incidents/NetworkControls";
+import { IncidentSoarSection } from "../components/soar/IncidentSoarSection";
 import { GenerateReportLink } from "../components/reports/GenerateReportLink";
 import { InvestigateButton } from "../components/response/InvestigateButton";
 import { ErrorState, LoadingState } from "../components/StateViews";
@@ -477,7 +478,12 @@ export function IncidentDetailPage() {
         {tab === "detections" && <DetectionsTab incident={incident} />}
         {tab === "assets" && <AssetsTab incident={incident} />}
         {tab === "tasks" && <TasksSection incident={incident} onChanged={refresh} />}
-        {tab === "controls" && <NetworkControlsSection incident={incident} onChanged={refresh} />}
+        {tab === "controls" && (
+          <>
+            <IncidentSoarSection incident={incident} onChanged={refresh} />
+            <NetworkControlsSection incident={incident} onChanged={refresh} />
+          </>
+        )}
         {tab === "notes" && <NotesTab incident={incident} run={run} />}
         {tab === "ai" && <IncidentAI incident={incident} />}
         {tab === "audit" && <AuditTab incident={incident} />}

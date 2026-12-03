@@ -102,3 +102,11 @@ Auditoría (`target_type=isolation_session`): `isolation_requested`, `isolation_
 4. Comprobar en la UI que el equipo muestra el helper `ready` y aislar con duración corta.
 
 No activar en producción sin una prueba controlada en laboratorio.
+
+## Relación con la Fase 7G
+
+El bloqueo de red de 7G no reutiliza ni debilita este helper: `sentra-netcontrol` es un
+servicio aparte, con su política, sus claves, su grupo de reglas (Windows) y su tabla nft
+(Linux). Aislar un equipo (6E) y bloquear una IP o un flujo (7G) son medidas distintas, y la
+contención "equipo comprometido" de 7G.5 propone el aislamiento 6E como plan manual, nunca lo
+lanza. Ver [fase-7g-endpoint-controls.md](fase-7g-endpoint-controls.md).

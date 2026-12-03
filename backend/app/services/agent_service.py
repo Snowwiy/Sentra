@@ -64,6 +64,8 @@ AGENT_COMMAND_TYPES = frozenset(
         "forensic_file_metadata",
         "isolate_host",
         "release_isolation",
+        "netcontrol_apply",
+        "netcontrol_revert",
     }
 )
 
@@ -666,6 +668,11 @@ class AgentService:
             asset.telemetry_status_at = now
         if data.isolation is not None:
             reconcile_report(self._session, asset, data.isolation.model_dump(mode="json"), now)
+        if data.netcontrol is not None:
+            # Fase 7G.3: reglas propias de Sentra que el helper sentra-netcontrol informa.
+            from app.netresponse.endpoint import reconcile_report as reconcile_netcontrol
+
+            reconcile_netcontrol(self._session, asset, data.netcontrol.model_dump(mode="json"), now)
         self._session.commit()
         return HeartbeatResponse(
             asset_id=asset.public_id,

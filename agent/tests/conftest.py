@@ -18,7 +18,7 @@ import pytest
 
 from sentra_agent import credentials, runner, wifi
 from sentra_agent.client import SentraClient
-from sentra_agent.config import AgentConfig, IsolationSettings
+from sentra_agent.config import AgentConfig, IsolationSettings, NetControlSettings
 from sentra_agent.credentials import CredentialStoreUnavailableError
 from sentra_agent.identity import IdentityStore
 
@@ -392,6 +392,8 @@ def make_config(tmp_path: Path) -> Any:
                 exchange_dir=tmp_path / "isolation", policy_file=tmp_path / "isolation.toml"
             ),
         )
+        # Fase 7G.3: tampoco el directorio real del helper de control de red.
+        overrides.setdefault("netcontrol", NetControlSettings(exchange_dir=tmp_path / "netcontrol"))
         return AgentConfig(api_url=api_url, state_dir=tmp_path / "state", **overrides).validate()
 
     return factory

@@ -23,6 +23,7 @@ from app.core.exceptions import LiveStreamLimitError
 from app.core.permissions import Permission
 from app.live.stream import (
     Cursor,
+    GapTracker,
     LiveReader,
     StreamSlots,
     allowed_channels,
@@ -60,8 +61,8 @@ def live_stream(
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID", max_length=100)] = None,
     resume: Annotated[str | None, Query(max_length=100)] = None,
 ) -> StreamingResponse:
-    """Eventos `detection`, `alert`, `incident` y `siem`; `status` con el estado del stream
-    (live, catching_up, degraded) y `reconnect` al cumplir la duración máxima.
+    """Eventos `detection`, `alert`, `incident`, `siem` y `containment` (7G.7); `status` con
+    el estado del stream (live, catching_up, degraded) y `reconnect` al cumplir la duración máxima.
 
     `Last-Event-ID` (o `resume`, para clientes que no pueden fijar cabeceras) reanuda desde
     los cursores de ese mensaje. Un valor mal formado se ignora: se empieza en el presente.
@@ -98,7 +99,11 @@ def live_stream(
             # El navegador espera 3 s antes de reconectar (con Last-Event-ID).
             yield "retry: 3000\n\n"
             cursor = await anyio.to_thread.run_sync(reader.heads)
+            gaps = GapTracker(settings.live_gap_seconds)
             state = "live"
+            if resumed is not None and resumed.containment < 0:
+                # Cursor de 7F: el canal containment empieza en el presente.
+                resumed.containment = cursor.containment
             if resumed is not None:
                 behind = await anyio.to_thread.run_sync(
                     reader.backlog, resumed, channels, settings.live_backlog_limit
@@ -131,7 +136,7 @@ def live_stream(
                         yield sse("session_ended", {"reason": "session_invalid"})
                         return
                     channels = renewed
-                result = await anyio.to_thread.run_sync(reader.poll, cursor, channels)
+                result = await anyio.to_thread.run_sync(reader.poll, cursor, channels, gaps)
                 for item in result.items:
                     cursor.set(item.channel, max(cursor.get(item.channel), item.id))
                     yield sse(item.channel, item.payload, cursor.encode())

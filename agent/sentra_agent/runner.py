@@ -25,6 +25,7 @@ from sentra_agent.commands import (
     COLLECT_PROCESSES,
     COLLECT_TELEMETRY,
     ISOLATE_HOST,
+    NETCONTROL_TYPES,
     RELEASE_ISOLATION,
     CommandMemory,
     CommandRejectedError,
@@ -42,6 +43,7 @@ from sentra_agent.inventory import collect_inventory
 from sentra_agent.isolation.client import IsolationClient
 from sentra_agent.linux_events import COVERAGE_REFRESH_SECONDS
 from sentra_agent.logs import register_secret
+from sentra_agent.netcontrol.client import NetControlClient
 from sentra_agent.processes import ProcessSampler
 from sentra_agent.telemetry import TelemetryService
 
@@ -173,6 +175,7 @@ class Agent:
         telemetry: TelemetryService | None = None,
         forensics: ForensicCollector | None = None,
         isolation: IsolationClient | None = None,
+        netcontrol: NetControlClient | None = None,
     ) -> None:
         self.config = config
         self.client = client
@@ -232,6 +235,7 @@ class Agent:
             extra_denied=(str(config.state_dir),),
         )
         self.isolation = isolation or IsolationClient(config.isolation)
+        self.netcontrol = netcontrol or NetControlClient(config.netcontrol)
         # False tras un 404 de /agents/activity (servidor anterior a 6E): hasta reiniciar.
         self._activity_supported = True
         self._activity_batch = ACTIVITY_MAX_BATCH
@@ -590,13 +594,16 @@ class Agent:
         if self.telemetry is not None:
             payload["telemetry"] = self.telemetry.heartbeat()
         payload["isolation"] = self.isolation.status()
+        # Fase 7G.3: helper de control de red y sus reglas (un servidor anterior lo rechaza y
+        # _send_adapting lo quita para el resto de la ejecución).
+        payload["netcontrol"] = self.netcontrol.status()
         response = self._send_adapting(
             "heartbeat",
             lambda body: self.client.heartbeat(
                 self.identity.agent_id,
                 token,
                 body["host"],
-                {key: body.get(key) for key in ("telemetry", "isolation")},
+                {key: body.get(key) for key in ("telemetry", "isolation", "netcontrol")},
             ),
             payload,
         )
@@ -669,6 +676,7 @@ class Agent:
             process_network=flags.get("process_network", False),
             sysmon=flags.get("sysmon", False),
             isolation=self.isolation.ready(),
+            netcontrol=self.netcontrol.ready(),
         )
 
     # --- Fase 6E: actividad del endpoint ----------------------------------------------------
@@ -854,6 +862,8 @@ class Agent:
         logger.info("running response command", extra={"command": kind})
         if kind in (ISOLATE_HOST, RELEASE_ISOLATION):
             return self._command_isolation(parsed)
+        if kind in NETCONTROL_TYPES:
+            return self._command_netcontrol(parsed)
         try:
             if kind in FORENSIC_TYPES:
                 summary, data = self.forensics.collect(kind, parsed.params)
@@ -926,6 +936,13 @@ class Agent:
         )
         return result_body(status, summary, data, error_code=code)
 
+    def _command_netcontrol(self, parsed: ParsedCommand) -> dict[str, Any]:
+        """Fase 7G.3: entrega el sobre firmado al helper local y espera su resultado."""
+        status, summary, data, code = self.netcontrol.request(
+            parsed.params["envelope"], parsed.params["signature"]
+        )
+        return result_body(status, summary, data, error_code=code)
+
     def _command_diagnostics(self, token: str) -> tuple[str, dict[str, Any]]:
         # Solo estado operativo: nunca tokens, claves, rutas de credenciales ni la config
         # completa (que puede llevar la clave de enrollment legacy).
@@ -962,6 +979,7 @@ class Agent:
             "telemetry": self.telemetry.diagnostics() if self.telemetry is not None else None,
             "activity_supported_by_server": self._activity_supported,
             "isolation": self.isolation.status(),
+            "netcontrol": self.netcontrol.status(),
         }
 
     def _send_result(self, token: str, request_id: UUID, body: dict[str, Any]) -> None:

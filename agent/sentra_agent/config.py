@@ -177,6 +177,40 @@ class IsolationSettings:
         _bounded("isolation.status_max_age_seconds", self.status_max_age_seconds, 30, 3600)
 
 
+def default_netcontrol_exchange_dir(platform: str | None = None) -> Path | None:
+    """Directorio de intercambio con el helper sentra-netcontrol (contrato 7G.3).
+
+    Separado del de aislamiento: cada helper tiene su canal y su política. macOS no tiene
+    helper en 7G (solo plan manual): sin directorio, el agente nunca anuncia la capacidad.
+    """
+    platform = platform or sys.platform
+    if platform == "win32":
+        base = os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+        return Path(base) / "Sentra" / "Agent" / "netcontrol"
+    if platform.startswith("linux"):
+        return Path("/var/lib/sentra-agent/netcontrol")
+    return None
+
+
+@dataclass(frozen=True)
+class NetControlSettings:
+    """Sección [netcontrol] del agente (Fase 7G.3): solo cómo hablar con su helper local.
+
+    La política (enabled, max_minutes, protected, clave de firma) es del helper y vive en su
+    propio netcontrol.toml, fuera del alcance del agente.
+    """
+
+    exchange_dir: Path | None = field(default_factory=default_netcontrol_exchange_dir)
+    # Espera máxima del resultado del helper dentro de un comando.
+    wait_seconds: int = 60
+    # status.json más antiguo que esto = helper parado (no se anuncia la capacidad).
+    status_max_age_seconds: int = 180
+
+    def validate(self) -> None:
+        _bounded("netcontrol.wait_seconds", self.wait_seconds, 5, 150)
+        _bounded("netcontrol.status_max_age_seconds", self.status_max_age_seconds, 30, 3600)
+
+
 def _bounded(name: str, value: int, low: int, high: int) -> None:
     if not low <= value <= high:
         raise ValueError(f"{name} must be between {low} and {high}")
@@ -186,6 +220,7 @@ SECTIONS: dict[str, type[Any]] = {
     "telemetry": TelemetrySettings,
     "forensics": ForensicsSettings,
     "isolation": IsolationSettings,
+    "netcontrol": NetControlSettings,
 }
 
 
@@ -246,6 +281,8 @@ class AgentConfig:
     telemetry: TelemetrySettings = field(default_factory=TelemetrySettings)
     forensics: ForensicsSettings = field(default_factory=ForensicsSettings)
     isolation: IsolationSettings = field(default_factory=IsolationSettings)
+    # Fase 7G.3: sección [netcontrol] (helper de control de red, opcional).
+    netcontrol: NetControlSettings = field(default_factory=NetControlSettings)
 
     def validate(self) -> "AgentConfig":
         reason = insecure_url_reason(self.api_url)
@@ -293,6 +330,7 @@ class AgentConfig:
         self.telemetry.validate()
         self.forensics.validate()
         self.isolation.validate()
+        self.netcontrol.validate()
         return self
 
 

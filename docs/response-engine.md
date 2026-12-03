@@ -229,3 +229,14 @@ una vista previa y una confirmación. La contención no se puede delegar desde l
 4. Como viewer: el catálogo se ve, los botones de ejecutar no aparecen y la API da 403.
 5. Reconciliar un activo con un comando pendiente (5C.2): el comando se cancela; uno nuevo va
    al agente actual.
+
+## Fase 7G: controles de red
+
+La respuesta de red de 7G usa este mismo motor; no hay un segundo motor. Las acciones
+`netcontrol_apply` y `netcontrol_revert` (riesgo alto, `network_controls:execute`) llevan una
+orden firmada al helper `sentra-netcontrol` por la cola de comandos del agente, y su
+comprobación previa exige que la ejecución venga de un control 7G aprobado del mismo activo:
+lanzarlas sueltas desde Response se rechaza (`network_control_required`). La acción
+`prepare_network_containment` (riesgo bajo, categoría `case`) solo crea borradores. Detalle en
+[fase-7g-endpoint-controls.md](fase-7g-endpoint-controls.md) y
+[fase-7g-playbooks.md](fase-7g-playbooks.md).

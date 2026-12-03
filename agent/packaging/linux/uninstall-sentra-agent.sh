@@ -42,12 +42,20 @@ if have_systemd; then
     fi
     systemctl disable --now sentra-isolation >/dev/null 2>&1 || true
   fi
+  # Fase 7G.3: helper de control de red opcional; también retira primero sus bloqueos.
+  if [ -f "$ROOT/etc/systemd/system/sentra-netcontrol.service" ]; then
+    if [ -x "$ROOT/opt/sentra-agent/bin/sentra-agent" ] && [ -z "$ROOT" ]; then
+      /opt/sentra-agent/bin/sentra-agent netcontrol-helper revert >/dev/null 2>&1 || true
+    fi
+    systemctl disable --now sentra-netcontrol >/dev/null 2>&1 || true
+  fi
   systemctl disable --now sentra-agent >/dev/null 2>&1 || true
 fi
 # Only the units this installer (or the admin, following the docs) wrote; a .deb removes its
 # own with dpkg.
 rm -f "$ROOT/etc/systemd/system/sentra-agent.service"
 rm -f "$ROOT/etc/systemd/system/sentra-isolation.service"
+rm -f "$ROOT/etc/systemd/system/sentra-netcontrol.service"
 if have_systemd; then
   systemctl daemon-reload || true
   systemctl reset-failed sentra-agent >/dev/null 2>&1 || true
@@ -57,7 +65,8 @@ say "service and runtime removed"
 
 if [ "$PURGE" = "1" ]; then
   rm -rf "$ROOT/etc/sentra-agent" "$ROOT/var/lib/sentra-agent" "$ROOT/var/log/sentra-agent" \
-    "$ROOT/var/lib/sentra-isolation" "$ROOT/var/log/sentra-isolation"
+    "$ROOT/var/lib/sentra-isolation" "$ROOT/var/log/sentra-isolation" \
+    "$ROOT/var/lib/sentra-netcontrol" "$ROOT/var/log/sentra-netcontrol"
   if getent passwd "$SERVICE_USER" >/dev/null 2>&1; then
     userdel "$SERVICE_USER" || say "could not delete user $SERVICE_USER; remove it by hand"
   fi

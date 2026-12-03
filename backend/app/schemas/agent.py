@@ -79,6 +79,29 @@ class IsolationReport(BaseModel):
     error_code: str | None = Field(default=None, max_length=64)
 
 
+class NetControlRule(BaseModel):
+    """Una regla propia de Sentra que el helper sentra-netcontrol gestiona (sin direcciones:
+    el servidor ya sabe a qué control corresponde cada rule_id)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    rule_id: UUID
+    state: Literal["active", "applying", "removing", "expired", "removed_externally", "failed"]
+    verified: bool = False
+    expires_at: AwareDatetime | None = None
+
+
+class NetControlReport(BaseModel):
+    """Fase 7G.3: estado del helper de control de red visto por el agente 0.8.0."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    helper: Literal["absent", "disabled", "ready", "error"]
+    method: Literal["windows_firewall", "nftables"] | None = None
+    rules: list[NetControlRule] = Field(default_factory=list, max_length=256)
+    error_code: str | None = Field(default=None, max_length=64)
+
+
 class HeartbeatRequest(RequestModel):
     agent_id: UUID
     # Optional so older agents keep working. When present, the asset's inventory is refreshed
@@ -87,6 +110,8 @@ class HeartbeatRequest(RequestModel):
     # Fase 6E (agente 0.5.0, opcionales): estado de la cola de actividad y del aislamiento.
     telemetry: ActivityStats | None = None
     isolation: IsolationReport | None = None
+    # Fase 7G.3 (agente 0.8.0, opcional): helper sentra-netcontrol y sus reglas.
+    netcontrol: NetControlReport | None = None
 
 
 class HeartbeatResponse(ResponseModel):

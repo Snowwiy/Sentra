@@ -103,6 +103,8 @@ class ActionContext:
     investigation: Any = None
     # Fase 6E.7: sesión de aislamiento que origina la orden (models.isolation.IsolationSession).
     isolation: Any = None
+    # Fase 7G.3: control de red aprobado que origina la orden (NetworkControlRequest).
+    netcontrol: Any = None
 
 
 def _thresholds(settings: Settings) -> AlertThresholds:
@@ -621,6 +623,58 @@ def check_file_path(ctx: ActionContext) -> list[Issue]:
     elif os_name and not os_name.startswith("windows") and not path.startswith("/"):
         issues.append(Issue("path_platform_mismatch", "Use an absolute POSIX path (/...)"))
     return issues
+
+
+def check_netcontrol_origin(ctx: ActionContext) -> list[Issue]:
+    """netcontrol_apply/netcontrol_revert solo salen de un control de red 7G (aprobación
+    dual, revalidación y sobre firmado), nunca de una ejecución suelta de Response."""
+    control = ctx.netcontrol
+    if control is None:
+        return [Issue("network_control_required", "Network controls are managed from 7G")]
+    if ctx.asset is None or control.asset_id != ctx.asset.id:
+        return [Issue("network_control_mismatch", "The network control belongs to another asset")]
+    return []
+
+
+def check_incident_context(ctx: ActionContext) -> list[Issue]:
+    """7G.5: preparar contención solo tiene sentido dentro de un caso."""
+    if ctx.incident is None:
+        return [Issue("incident_required", "Run it from an incident")]
+    return []
+
+
+def prepare_network_containment(ctx: ActionContext) -> ActionResult:
+    """Borradores de controles de red a partir de la evidencia del caso (7G.5).
+
+    Nunca envía a aprobación ni aplica: el resultado son borradores que una persona revisa.
+    """
+    from app.schemas.network_response import DraftsRequest
+    from app.services.network_response_service import NetOperator, NetworkResponseService
+
+    if ctx.incident is None:
+        raise ActionFailedError("incident_required", "Run it from an incident")
+    if ctx.user is None:
+        raise ActionFailedError("actor_required", "This action needs a dashboard user")
+    params = ctx.params
+    service = NetworkResponseService(
+        ctx.session, ctx.settings, NetOperator(ctx.user, ctx.actor, ctx.permissions)
+    )
+    result = service.prepare_drafts(
+        ctx.incident.public_id,
+        DraftsRequest(
+            scenario=params.scenario,  # type: ignore[attr-defined]
+            execution_mode=params.execution_mode,  # type: ignore[attr-defined]
+            duration_minutes=params.duration_minutes,  # type: ignore[attr-defined]
+        ),
+    )
+    return ActionResult(
+        f"{result.created} borradores de contención preparados (nada aplicado)",
+        {
+            "scenario": result.scenario,
+            "created": result.created,
+            "items": [o.model_dump(mode="json") for o in result.items],
+        },
+    )
 
 
 def check_isolation_session(ctx: ActionContext) -> list[Issue]:

@@ -9,7 +9,8 @@ import { useEffect, useReducer, useRef } from "react";
 import { config } from "../config";
 
 export type LiveState = "connecting" | "connected" | "reconnecting" | "disconnected" | "degraded" | "catching_up";
-export type LiveChannel = "detection" | "alert" | "incident" | "siem";
+// "containment" (7G.7): cambios de estado de los controles de red, con network_controls:read.
+export type LiveChannel = "detection" | "alert" | "incident" | "siem" | "containment";
 
 export interface LiveItem {
   key: string;
@@ -28,7 +29,7 @@ export interface LiveModel {
 }
 
 export const BUFFER_SIZE = 200;
-const CHANNELS: LiveChannel[] = ["detection", "alert", "incident", "siem"];
+const CHANNELS: LiveChannel[] = ["detection", "alert", "incident", "siem", "containment"];
 
 export type LiveAction =
   | { type: "open" }
@@ -43,7 +44,7 @@ export function initialModel(): LiveModel {
     reason: null,
     channels: [],
     items: [],
-    counts: { detection: 0, alert: 0, incident: 0, siem: 0 },
+    counts: { detection: 0, alert: 0, incident: 0, siem: 0, containment: 0 },
     lastEventId: null,
   };
 }

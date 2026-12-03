@@ -264,6 +264,9 @@ class Asset(Base):
     # ({"helper", "state", "session_id", "expires_at", "method", "verified", "error_code"}).
     isolation_status: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     isolation_status_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Fase 7G.3: estado del helper sentra-netcontrol y de sus reglas (heartbeat del agente).
+    netcontrol_status: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    netcontrol_status_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Last status set by agent activity. Staleness (offline) is resolved at read time.
     status: Mapped[AssetStatus] = mapped_column(

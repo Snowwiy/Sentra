@@ -79,6 +79,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: "/response", label: "Response", icon: "response", permission: "response:read" },
       { to: "/investigations", label: "Investigaciones", icon: "forensics", permission: "forensics:read" },
       { to: "/containment", label: "Aislamiento", icon: "isolation", permission: "containment:preview" },
+      // Fase 7G.6: bandeja de controles de contención de red y ejecutores.
+      { to: "/soar", label: "SOAR", icon: "response", permission: "network_controls:read" },
       { to: "/playbooks", label: "Playbooks", icon: "playbook", permission: "response:read" },
     ],
   },

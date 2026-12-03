@@ -782,4 +782,14 @@ def test_the_browser_never_reaches_the_ai_runtime_directly() -> None:
         for field in schema.get("properties", {})
         if field in {"base_url", "ai_base_url", "api_key", "ai_api_key", "runtime_url"}
     }
-    assert exposed == set()
+    # Fase 7G.4: la URL del firewall de un adaptador perimetral no es la del runtime de IA. La
+    # fija y la ve solo un admin (network_adapters:manage) y no es secreta; la credencial del
+    # adaptador nunca aparece en ningún esquema (lo comprueba test_network_response_7g4).
+    adapter_urls = {"AdapterCreate.base_url", "AdapterUpdate.base_url", "AdapterRead.base_url"}
+    assert exposed - adapter_urls == set()
+    assert not {
+        f"{name}.{field}"
+        for name in ("AdapterCreate", "AdapterUpdate", "AdapterRead")
+        for field in schemas[name].get("properties", {})
+        if field in {"api_key", "secret", "key", "credential"}
+    }

@@ -332,6 +332,19 @@ def run_response_engine() -> None:
         from app.services.case_operations_service import expire_controls
 
         expire_controls(session)
+        # Fase 7G.2: controles de red v2 pendientes o aprobados con el plazo vencido.
+        from app.services.network_response_service import expire_due
+
+        expire_due(session)
+        # Fase 7G.3: órdenes al equipo que terminaron sin resultado (failed o unknown).
+        from app.netresponse.endpoint import sweep as sweep_netcontrol
+
+        sweep_netcontrol(session)
+        # Fase 7G.4: controles perimetrales (recuperación, caducidad, envíos y reversiones).
+        # Las llamadas a los firewalls se hacen aquí, nunca dentro de una petición de la API.
+        from app.netresponse.perimeter import process as process_perimeter
+
+        process_perimeter(session, get_settings())
     if any(counts[key] for key in ("expired", "timed_out", "cancelled", "redelivered")):
         logger.info("response sweep", extra={f"response_{k}": v for k, v in counts.items()})
     if any(isolation.values()):
