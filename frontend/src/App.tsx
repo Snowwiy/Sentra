@@ -36,6 +36,7 @@ const InvestigationsPage = lazy(() =>
 const InvestigationDetailPage = lazy(() =>
   import("./pages/InvestigationDetailPage").then((m) => ({ default: m.InvestigationDetailPage })),
 );
+const SoarPage = lazy(() => import("./pages/SoarPage").then((m) => ({ default: m.SoarPage })));
 const ContainmentPage = lazy(() => import("./pages/ContainmentPage").then((m) => ({ default: m.ContainmentPage })));
 
 const pageFallback = <LoadingState label="Cargando…" />;
@@ -448,6 +449,10 @@ export function AppRoutes() {
           <Route
             path="containment"
             element={<RequirePermission permission="containment:preview">{page(<ContainmentPage />)}</RequirePermission>}
+          />
+          <Route
+            path="soar"
+            element={<RequirePermission permission="network_controls:read">{page(<SoarPage />)}</RequirePermission>}
           />
           <Route
             path="admin/users"

@@ -447,6 +447,12 @@ class CaseOperationsService(IncidentService):
         )
         if control is None or control.incident_id != incident.id:
             raise NetworkControlConflictError("The request moved to another incident; reload it")
+        if control.contract_version != 1:
+            # Fase 7G: un control v2 tiene su máquina de estados y sus aprobaciones propias; el
+            # flujo 7A.6 (aprobar sin segundo aprobador, marcar aplicado) no puede tocarlo.
+            raise NetworkControlStateError(
+                "This control uses the Fase 7G contract; use /network-response"
+            )
         if version is not None and control.version != version:
             raise NetworkControlConflictError(
                 "The request was changed by someone else; reload it and try again",
@@ -466,6 +472,7 @@ class CaseOperationsService(IncidentService):
         if control.expires_at > now:
             return False
         control.status = "expired"
+        control.state = "expired"
         control.updated_at = now
         control.version += 1
         self._activity(
@@ -552,6 +559,7 @@ class CaseOperationsService(IncidentService):
             scope_label=label[:255],
             justification=payload.justification,
             status="pending_approval",
+            state="pending_approval",
             enforcement_status="not_evaluated",
             expires_at=payload.expires_at,
             requested_by_user_id=self.op.user.id,
@@ -582,6 +590,7 @@ class CaseOperationsService(IncidentService):
         now = _now()
         evaluation = network_controls.evaluate(control.control_type)
         control.status = "approved"
+        control.state = "approved"
         control.decided_by_user_id = self.op.user.id
         control.decided_by = self.op.actor.name[:64]
         control.decided_at = now
@@ -613,6 +622,7 @@ class CaseOperationsService(IncidentService):
             raise NetworkControlStateError("Only pending requests can be rejected")
         now = _now()
         control.status = "rejected"
+        control.state = "rejected"
         control.decided_by_user_id = self.op.user.id
         control.decided_by = self.op.actor.name[:64]
         control.decided_at = now
@@ -642,6 +652,7 @@ class CaseOperationsService(IncidentService):
         now = _now()
         applied = control.enforcement_status == "applied_manually"
         control.status = "cancelled"
+        control.state = "cancelled"
         control.updated_at = now
         control.version += 1
         summary = f"Solicitud de control cancelada: {describe(control)}"
@@ -711,6 +722,8 @@ def expire_controls(session: Session, now: datetime | None = None) -> int:
         session.scalars(
             select(NetworkControlRequest)
             .where(
+                # Fase 7G: los controles v2 caducan con su propio barrido (aprobación y TTL).
+                NetworkControlRequest.contract_version == 1,
                 NetworkControlRequest.status.in_(OPEN_CONTROL_STATUSES),
                 NetworkControlRequest.expires_at.is_not(None),
                 NetworkControlRequest.expires_at <= now,
@@ -722,6 +735,7 @@ def expire_controls(session: Session, now: datetime | None = None) -> int:
     )
     for control in rows:
         control.status = "expired"
+        control.state = "expired"
         control.updated_at = now
         control.version += 1
     if rows:
@@ -911,7 +925,8 @@ def list_controls(
     limit: int = 100,
     offset: int = 0,
 ) -> tuple[list[NetworkControlRead], int]:
-    query = select(NetworkControlRequest)
+    # Fase 7G: la API 7A.6 solo ve sus solicitudes (contrato 1); las 7G tienen la suya.
+    query = select(NetworkControlRequest).where(NetworkControlRequest.contract_version == 1)
     if incident_id is not None:
         query = query.where(NetworkControlRequest.incident_id == incident_id)
     if statuses:
@@ -933,7 +948,7 @@ def get_control(session: Session, control_id: UUID) -> NetworkControlRead:
     control = session.scalar(
         select(NetworkControlRequest).where(NetworkControlRequest.public_id == control_id)
     )
-    if control is None:
+    if control is None or control.contract_version != 1:
         raise NotFoundError("Network control request not found")
     return control_reads(session, [control])[0]
 

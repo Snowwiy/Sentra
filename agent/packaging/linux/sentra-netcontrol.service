@@ -1,0 +1,62 @@
+# Sentra Network Control Helper (Fase 7G.3): servicio OPCIONAL, no se habilita al instalar.
+# Separado del helper de aislamiento: solo bloquea direcciones concretas en su tabla propia
+# de nftables (inet sentra_netcontrol), solo con órdenes firmadas por el servidor para ESTE
+# equipo y solo si /etc/sentra-agent/netcontrol.toml tiene enabled = true.
+# Habilitar a mano: docs/fase-7g-endpoint-controls.md (systemctl enable --now sentra-netcontrol).
+[Unit]
+Description=Sentra Network Control Helper (optional; signed address blocks in its own nftables table)
+Documentation=https://github.com/Snowwiy/Sentra/blob/main/docs/fase-7g-endpoint-controls.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# root porque nftables exige CAP_NET_ADMIN; el conjunto de capacidades se reduce abajo.
+User=root
+ExecStart=/opt/sentra-agent/bin/sentra-agent netcontrol-helper --policy /etc/sentra-agent/netcontrol.toml
+# Al pararse NO revierte: cada bloqueo caduca solo (timeout de nftables) y al arrancar el
+# helper concilia su estado. La tabla nft no sobrevive a un reinicio del equipo. Para retirar
+# todas sus reglas a mano:
+#   sudo /opt/sentra-agent/bin/sentra-agent netcontrol-helper revert
+KillSignal=SIGTERM
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=10
+UMask=0022
+# Estado privado del helper (reglas propias y nonces vistos) y su log, fuera del alcance del
+# agente.
+StateDirectory=sentra-netcontrol
+StateDirectoryMode=0700
+LogsDirectory=sentra-netcontrol
+LogsDirectoryMode=0750
+
+NoNewPrivileges=true
+# CAP_NET_ADMIN: nftables. CAP_DAC_OVERRIDE: entrar en /var/lib/sentra-agent (0700 del
+# agente). CAP_CHOWN: dejar el directorio de intercambio como root:sentra-agent 1770.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_CHOWN
+AmbientCapabilities=
+PrivateTmp=true
+ProtectSystem=strict
+# Solo para el directorio de intercambio (/var/lib/sentra-agent/netcontrol), que el helper
+# crea y comprueba él mismo sin seguir enlaces simbólicos.
+ReadWritePaths=/var/lib/sentra-agent
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+# AF_NETLINK: nftables. AF_INET/AF_INET6: resolver el servidor Sentra (siempre protegido).
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+# No se fija a propósito:
+#   PrivateNetwork=true       -> las reglas deben aplicarse en la red del equipo, no en otra
+#   ProtectKernelModules=true -> nftables puede necesitar cargar nf_tables bajo demanda
+
+[Install]
+WantedBy=multi-user.target

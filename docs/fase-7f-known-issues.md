@@ -37,5 +37,6 @@
 
 - Límites de streams por worker, no globales.
 - Una fila confirmada con id menor que otra ya enviada puede no aparecer en el stream.
+  Mitigado en 7G.7 (seguimiento de huecos durante `LIVE_GAP_SECONDS`, ver fase-7f-live-soc.md).
 - El canal `siem` solo emite alertas.
 - Contadores desde que se abrió la página; no hay histórico en la página.

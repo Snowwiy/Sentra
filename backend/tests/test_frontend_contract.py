@@ -18,6 +18,23 @@ TYPES_TS = Path(__file__).resolve().parents[2] / "frontend" / "src" / "api" / "t
 
 # TypeScript interface -> OpenAPI schema (response models only).
 INTERFACES = {
+    # Fase 7G: SOAR y respuesta de red controlada.
+    "NrControlRead": "ControlRead",
+    "NrControlEventRead": "ControlEventRead",
+    "NrApprovalRead": "ApprovalRead",
+    "NrControlList": "ControlList",
+    "NrCapabilityRead": "CapabilityRead",
+    "NrCapabilityCatalog": "CapabilityCatalog",
+    "NrExecutorAvailability": "ExecutorAvailability",
+    "NrControlPreview": "ControlPreview",
+    "NrProtectionRead": "ProtectionRead",
+    "NrAdapterRead": "AdapterRead",
+    "NrAdapterKindRead": "AdapterKindRead",
+    "NrAdapterList": "AdapterList",
+    "NrProposalRead": "ProposalRead",
+    "NrProposalList": "ProposalList",
+    "NrDraftOutcome": "DraftOutcome",
+    "NrDraftsResult": "DraftsResult",
     # Fase 7F: integración SIEM.
     "SiemConnectorRead": "SiemConnectorRead",
     "SiemConnectorList": "SiemConnectorList",

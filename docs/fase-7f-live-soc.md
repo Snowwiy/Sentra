@@ -22,6 +22,7 @@ elige canales.
 | `alert` | `monitoring:read` | `alerts` | id, mensaje, severidad, activo, hora |
 | `incident` | `incidents:read` | `incident_activities` | id del caso, número, título, resumen de la actividad |
 | `siem` | `siem:evidence` | `siem_events` (solo categoría `detection`) | id, fuente, tipo, severidad, mensaje |
+| `containment` (7G.7) | `network_controls:read` | `network_control_events` | id del control, caso, tipo, estado anterior y nuevo, resumen, actor, hora |
 
 Solo viajan campos de catálogo: los `details` de una detección, el registro original de un
 evento SIEM o las notas de un caso no salen por el stream. Todo el texto es de fuentes no
@@ -33,20 +34,36 @@ un mensaje no puede inyectar campos SSE) y el navegador lo pinta como texto.
 | Evento | Cuándo |
 | --- | --- |
 | `status` | Al empezar (`live`, `catching_up` o `degraded` con `reason`) y al terminar de recuperar el atraso |
-| `detection`, `alert`, `incident`, `siem` | Una fila nueva; `id:` lleva el cursor |
+| `detection`, `alert`, `incident`, `siem`, `containment` | Una fila nueva; `id:` lleva el cursor |
 | `: ping` | Latido cada `LIVE_HEARTBEAT_SECONDS` |
 | `reconnect` | Se cumplió `LIVE_MAX_STREAM_SECONDS` o el servidor se apaga; el navegador reconecta solo |
 | `session_ended` | La sesión se revocó, caducó o perdió `monitoring:read`; el cliente no reintenta |
 
 ### Cursores y reconexión
 
-El cursor es `d{n}-a{n}-i{n}-s{n}`: el último id visto en cada tabla. EventSource lo reenvía
+El cursor es `d{n}-a{n}-i{n}-s{n}-c{n}`: el último id visto en cada tabla (el `-c` es de 7G.7;
+un cursor de 7F sin él sigue valiendo y el canal `containment` empieza en el presente). EventSource lo reenvía
 como `Last-Event-ID` al reconectar; si la conexión se cerró del todo, el cliente abre una nueva
 con `?resume=` y espera creciente (2, 4, 8... hasta 60 s). Un cursor malformado se ignora y el
 stream empieza en el presente.
 
 Si el atraso es mayor que `LIVE_BACKLOG_LIMIT`, el servidor no lo reenvía: salta al presente y
 manda `degraded` con `backlog_skipped`. La UI avisa de consultar las listas para el resto.
+
+### Huecos de commit (Fase 7G.7)
+
+Un id de secuencia se asigna al insertar, no al confirmar. Con dos transacciones concurrentes,
+la de id menor puede confirmarse después de que el stream ya envió la de id mayor. Desde 7G.7
+cada conexión lleva un `GapTracker`: tras cada consulta comprueba, sin filtros de site ni de
+categoría, qué ids entre el cursor anterior y el nuevo aún no son visibles, y los vuelve a
+buscar en cada consulta durante `LIVE_GAP_SECONDS` (60 por defecto). Si aparecen, se envían
+(con un id de cursor que no retrocede); si no, se dan por anulados (rollback).
+
+Acotado: como mucho 1000 ids pendientes por canal, y un salto de más de 2000 ids entre dos
+lecturas no se recorre id a id (se cuenta como `gap_scan_skipped`). El seguimiento es de la
+conexión: no usa Redis ni memoria compartida, y una reconexión empieza sin huecos pendientes.
+Medido con `qa/perf_soar.py`: la consulta de los cinco canales pasa de unos 8,4 a 9,1 ms
+(p50) en la nube.
 
 ### Varios workers sin Redis
 
@@ -81,15 +98,18 @@ abierta esta página.
 | `LIVE_MAX_STREAMS_PER_USER` | 3 | Por worker |
 | `LIVE_MAX_STREAMS` | 50 | Por worker |
 | `LIVE_BACKLOG_LIMIT` | 500 | Atraso máximo reenviado |
+| `LIVE_GAP_SECONDS` | 60 | (7G.7) Segundos que se busca una fila confirmada tarde; 0 lo desactiva |
 
 ## Pruebas
 
-`tests/test_live_7f7.py` (12), `src/lib/liveStream.test.ts` y `src/pages/LiveSocPage.test.tsx`.
+`tests/test_live_7f7.py` (12), `tests/test_network_response_7g7.py` (huecos y canal
+`containment`), `src/lib/liveStream.test.ts` y `src/pages/LiveSocPage.test.tsx`.
 
 ## Limitaciones
 
-- Una fila confirmada con un id menor que otra ya enviada (transacciones largas concurrentes)
-  puede no aparecer en el stream. Sigue en las listas.
+- Desde 7G.7, una fila confirmada tarde con un id menor que otra ya enviada llega si se
+  confirma en menos de `LIVE_GAP_SECONDS`. Si tarda más, o hubo una reconexión entre medias, o
+  el salto entre lecturas supera 2000 ids, puede no aparecer en el stream. Sigue en las listas.
 - Cada stream abierto ocupa un hilo del pool durante cada consulta; con muchos analistas,
   ajustar `LIVE_POLL_INTERVAL_MS`.
 - El canal `siem` solo emite alertas (categoría `detection`), no todo el tráfico normalizado.

@@ -160,6 +160,22 @@ class Permission(enum.StrEnum):
     # dirección, dominio, sitio o subida). Solo admin: decide qué se bloquearía. Proponerla y
     # trabajar las tareas de un caso es incidents:manage.
     NETWORK_CONTROLS_APPROVE = "network_controls:approve"
+    # Fase 7G.1: SOAR y respuesta de red controlada (docs/fase-7g-security.md).
+    # Ver el catálogo de controles, la bandeja y el historial de cada control. Viewer: es
+    # lectura de decisiones ya tomadas, sin datos de eventos individuales.
+    NETWORK_CONTROLS_READ = "network_controls:read"
+    # Proponer un control 7G (borrador, envío a aprobación, dry_run) y cancelar los propios.
+    # Analyst: proponer nunca aplica nada; aplicar exige aprobación y network_controls:execute.
+    NETWORK_CONTROLS_REQUEST = "network_controls:request"
+    # Declarar redes protegidas (gateway, DNS, gestión, críticas). Solo admin: decide qué no
+    # se puede bloquear nunca.
+    NETWORK_CONTROLS_POLICY = "network_controls:policy"
+    # Fase 7G.2/7G.3: enviar un control APROBADO a su ejecutor y pedir su reversión. Solo
+    # admin. Nunca basta por sí solo: el control debe tener las aprobaciones vigentes.
+    NETWORK_CONTROLS_EXECUTE = "network_controls:execute"
+    # Fase 7G.4: registrar adaptadores de controles perimetrales, sus credenciales y su
+    # política de escritura. Solo admin.
+    NETWORK_ADAPTERS_MANAGE = "network_adapters:manage"
     # Fase 7B.1: crear, aprobar, revocar y aplicar operaciones de mantenimiento autorizadas
     # (docs/detection-attribution.md). Solo admin: una operación aprobada cierra como
     # mantenimiento verificado las detecciones cuya evidencia describe. Leerlas es
@@ -205,6 +221,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.TOOLS_READ,
             Permission.NDR_READ,
             Permission.SIEM_READ,
+            Permission.NETWORK_CONTROLS_READ,
         }
     ),
     # Analyst opera la seguridad (alertas, detecciones, discovery dentro de la allowlist)
@@ -242,6 +259,8 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.NDR_TRIAGE,
             Permission.SIEM_READ,
             Permission.SIEM_EVIDENCE,
+            Permission.NETWORK_CONTROLS_READ,
+            Permission.NETWORK_CONTROLS_REQUEST,
         }
     ),
     Role.ADMIN: frozenset(Permission),

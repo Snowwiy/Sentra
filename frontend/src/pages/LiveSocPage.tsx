@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { siemApi } from "../api/siem";
+import type { NrState } from "../api/types";
+import { NR_STATE_LABELS } from "../lib/networkResponse";
 import { useAuth } from "../auth/AuthContext";
 import { SOURCE_STATE_LABELS } from "./SiemPage";
 import { formatDateTime, formatRelative } from "../lib/format";
@@ -37,6 +39,7 @@ const CHANNEL_LABELS: Record<LiveChannel, string> = {
   alert: "Alertas",
   incident: "Actividad de casos",
   siem: "Alertas SIEM",
+  containment: "Contención de red",
 };
 
 function stateClass(state: LiveState): string {
@@ -61,6 +64,8 @@ function itemLink(item: LiveItem): string | null {
       return "/alerts";
     case "siem":
       return `/siem?tab=hunt&event=${id}`;
+    case "containment":
+      return `/soar?control=${id}`;
   }
 }
 
@@ -75,6 +80,13 @@ function itemTitle(item: LiveItem): string {
       return `INC-${text(d.number).padStart(6, "0")} ${text(d.title)} · ${text(d.summary)}`;
     case "siem":
       return `${text(d.source_name)} · ${text(d.event_type)} · ${text(d.message)}`;
+    case "containment": {
+      // El estado se traduce con los mismos textos que la bandeja SOAR: "unknown" es
+      // "Estado incierto", nunca un éxito.
+      const state = text(d.to_state) as NrState;
+      const label = NR_STATE_LABELS[state] ?? text(d.to_state);
+      return `Caso #${text(d.incident_number)} · ${text(d.summary)}${label ? ` · ${label}` : ""}`;
+    }
   }
 }
 

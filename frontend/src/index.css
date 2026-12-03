@@ -2068,3 +2068,9 @@ td > .badge:first-child {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Fase 7G.6: el asistente de contención tiene 12 pasos; en pantallas estrechas pasan a varias líneas. */
+.wizard__steps--wrap {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}

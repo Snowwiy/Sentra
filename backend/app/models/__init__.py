@@ -92,6 +92,12 @@ from app.models.network import (
     NetworkVlanMembership,
     SnmpCredentialProfile,
 )
+from app.models.network_response import (
+    NetworkAdapter,
+    NetworkControlApproval,
+    NetworkControlEvent,
+    NetworkProtectedRange,
+)
 from app.models.process import AssetProcessSnapshot
 from app.models.rate_limit import RateLimitHit
 from app.models.report import Report, ReportArtifact
@@ -245,7 +251,10 @@ __all__ = [
     "NdrFlow",
     "NdrIpMacBinding",
     "NdrProtocolObservation",
+    "NetworkAdapter",
     "NetworkChange",
+    "NetworkControlApproval",
+    "NetworkControlEvent",
     "NetworkControlRequest",
     "NetworkDevice",
     "NetworkDevicePoll",
@@ -253,6 +262,7 @@ __all__ = [
     "NetworkMacEntry",
     "NetworkNeighbor",
     "NetworkPollRecord",
+    "NetworkProtectedRange",
     "NetworkVlan",
     "NetworkVlanMembership",
     "NetworkZone",

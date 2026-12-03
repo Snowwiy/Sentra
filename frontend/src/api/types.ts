@@ -693,7 +693,9 @@ export type AlertRule =
   | "risk_critical"
   | "vulnerability"
   // Fase 6E.7: el estado de aislamiento del equipo no coincide con el del servidor.
-  | "isolation_state";
+  | "isolation_state"
+  // Fase 7G.3: un control de red del equipo quedó en estado dudoso o con reglas huérfanas.
+  | "network_control_state";
 export type AlertSeverity = "info" | "warning" | "critical";
 /** "acknowledged": seen by an operator, still active (not resolved). */
 export type AlertStatus = "open" | "acknowledged" | "resolved";
@@ -1436,7 +1438,14 @@ export type Permission =
   // registrar fuentes o importar ficheros (solo admin).
   | "siem:read"
   | "siem:evidence"
-  | "siem:manage";
+  | "siem:manage"
+  // Fase 7G: SOAR y respuesta de red. Leer (todos), proponer (analyst y admin), y enviar,
+  // revertir, redes protegidas y adaptadores (solo admin).
+  | "network_controls:read"
+  | "network_controls:request"
+  | "network_controls:policy"
+  | "network_controls:execute"
+  | "network_adapters:manage";
 
 export interface CurrentUser {
   user_id: string;
@@ -7274,4 +7283,265 @@ export interface IncidentSiemEventRead {
 
 export interface IncidentSiemEventList {
   items: IncidentSiemEventRead[];
+}
+
+// --- Fase 7G: SOAR y respuesta de red controlada (docs/fase-7g.md) ---------------------------
+// Prefijo Nr: los nombres de los esquemas del backend (ControlRead...) son genéricos.
+
+export type NrState =
+  | "draft"
+  | "pending_approval"
+  | "approved"
+  | "rejected"
+  | "cancelled"
+  | "expired"
+  | "queued"
+  | "applying"
+  | "verifying"
+  | "applied"
+  | "failed"
+  | "unknown"
+  | "reverting"
+  | "reverted"
+  | "revert_failed"
+  | "simulated";
+export type NrMode = "manual" | "dry_run" | "managed";
+export type NrExecutor = "endpoint_agent" | "perimeter_adapter" | "dns_adapter" | "manual";
+export type NrScenario =
+  | "ioc_ip"
+  | "persistent_comms"
+  | "endpoint_compromise"
+  | "dns_anomaly"
+  | "siem_high_priority"
+  | "ndr_correlated"
+  | "unauthorized_access";
+
+export interface NrExecutorAvailability {
+  executor: NrExecutor;
+  available: boolean;
+  reason: string | null;
+  detail: string;
+}
+
+export interface NrCapabilityRead {
+  id: string;
+  name: string;
+  description: string;
+  effect: string;
+  limitations: string[];
+  risk_level: string;
+  executors: string[];
+  modes: string[];
+  operations: string[];
+  requires_asset: boolean;
+  requires_site: boolean;
+  directional: boolean;
+  unsupported_reason: string | null;
+  availability: NrExecutorAvailability[];
+}
+
+export interface NrCapabilityCatalog {
+  contract_version: number;
+  enabled: boolean;
+  max_duration_minutes: number;
+  capabilities: NrCapabilityRead[];
+}
+
+export interface NrProtectionRead {
+  checked: boolean;
+  blocked: boolean;
+  matches: { cidr: string; kind: string; label: string; source: string }[];
+  checked_entries: number;
+}
+
+export interface NrControlPreview {
+  control_type: string;
+  execution_mode: string;
+  executor: string;
+  summary: string;
+  risk_level: string;
+  allowed: boolean;
+  blockers: { code: string; message: string }[];
+  warnings: { code: string; message: string }[];
+  protection: NrProtectionRead;
+  executor_availability: NrExecutorAvailability;
+  effect: string;
+  limitations: string[];
+  material_hash: string;
+  required_approvals: number;
+}
+
+export interface NrRef {
+  type: string | null;
+  id: string | null;
+  label: string | null;
+}
+
+export interface NrControlEventRead {
+  id: number;
+  occurred_at: string;
+  kind: string;
+  from_state: string | null;
+  to_state: string | null;
+  actor: string;
+  summary: string;
+  details: Record<string, unknown>;
+  execution_id: string | null;
+}
+
+export interface NrControlRead {
+  id: string;
+  incident_id: string;
+  incident_number: number;
+  control_type: string;
+  contract_version: number;
+  execution_mode: NrMode;
+  executor_kind: NrExecutor | null;
+  state: NrState;
+  status: string;
+  summary: string;
+  target: Record<string, unknown>;
+  direction: string | null;
+  asset_id: string | null;
+  site_id: string | null;
+  scope_label: string;
+  risk_level: string | null;
+  duration_minutes: number | null;
+  justification: string;
+  material_hash: string | null;
+  material_version: number;
+  source: NrRef;
+  target_identity: Record<string, unknown> | null;
+  protection: Record<string, unknown> | null;
+  evidence_before: Record<string, unknown> | null;
+  verification: Record<string, unknown> | null;
+  result: Record<string, unknown> | null;
+  requested_by: string;
+  created_at: string;
+  updated_at: string;
+  queued_at: string | null;
+  verified_at: string | null;
+  active_until: string | null;
+  revert_requested_at: string | null;
+  reverted_at: string | null;
+  reverted_by: string | null;
+  revert_reason: string | null;
+  attempts: number;
+  version: number;
+  expires_at: string | null;
+  required_approvals: number;
+  approvals: number;
+  enforcement_status: string;
+  applied_by: string | null;
+  applied_at: string | null;
+  adapter_id: string | null;
+}
+
+export interface NrApprovalRead {
+  approver: string;
+  decision: "approve" | "reject";
+  material_version: number;
+  note: string | null;
+  created_at: string;
+  voided_at: string | null;
+  void_reason: string | null;
+}
+
+export interface NrControlDetail extends NrControlRead {
+  events: NrControlEventRead[];
+  decisions: NrApprovalRead[];
+}
+
+export interface NrControlList {
+  items: NrControlRead[];
+  total: number;
+}
+
+export interface NrControlSpec {
+  control_type: string;
+  execution_mode: NrMode;
+  target: Record<string, unknown>;
+  direction?: string | null;
+  asset_id?: string | null;
+  site_id?: string | null;
+  duration_minutes: number;
+  source?: { type: string; id: string } | null;
+}
+
+export interface NrControlCreate extends NrControlSpec {
+  justification: string;
+  submit: boolean;
+  idempotency_key?: string;
+}
+
+export interface NrAdapterKindRead {
+  kind: string;
+  name: string;
+  support: "experimental" | "unsupported";
+  detail: string;
+  can_verify: boolean;
+}
+
+export interface NrAdapterRead {
+  id: string;
+  site_id: string;
+  site_name: string;
+  kind: string;
+  support: string;
+  name: string;
+  base_url: string;
+  table_name: string;
+  has_ca: boolean;
+  has_credential: boolean;
+  credential_key_id: string | null;
+  credential_set_at: string | null;
+  enabled: boolean;
+  health: string;
+  health_code: string | null;
+  health_checked_at: string | null;
+  enabled_by: string | null;
+  enabled_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  live_controls: number;
+}
+
+export interface NrAdapterList {
+  items: NrAdapterRead[];
+  kinds: NrAdapterKindRead[];
+}
+
+export interface NrProposalRead {
+  proposal_id: string;
+  scenario: string;
+  title: string;
+  rationale: string;
+  control_type: string;
+  target: Record<string, unknown>;
+  direction: string | null;
+  asset_id: string | null;
+  site_id: string | null;
+  source: NrRef | null;
+  caveats: string[];
+}
+
+export interface NrProposalList {
+  scenario: string;
+  scenario_name: string;
+  items: NrProposalRead[];
+}
+
+export interface NrDraftOutcome {
+  proposal_id: string;
+  control_id: string | null;
+  execution_mode: string | null;
+  skipped: string | null;
+}
+
+export interface NrDraftsResult {
+  scenario: string;
+  created: number;
+  items: NrDraftOutcome[];
 }

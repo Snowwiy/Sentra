@@ -56,6 +56,7 @@ from app.models.response import (
     ResponseExecution,
 )
 from app.models.user import User
+from app.netresponse.endpoint import NETCONTROL_COMMANDS, apply_netcontrol_result
 from app.repositories.asset_repository import AssetRepository
 from app.response.catalog import (
     ACTIONS,
@@ -168,6 +169,8 @@ class Target:
     # Fase 6E: investigación de una recogida forense y sesión de aislamiento.
     investigation: Any = None
     isolation: Any = None
+    # Fase 7G.3: control de red de origen (solo lo pasa app/netresponse/endpoint.py).
+    netcontrol: Any = None
 
     @property
     def label(self) -> str:
@@ -316,6 +319,7 @@ class ResponseService:
             discovery_runner=self._discovery_runner,
             investigation=target.investigation,
             isolation=target.isolation,
+            netcontrol=target.netcontrol,
         )
 
     def _action(self, action_id: str) -> ActionDefinition:
@@ -325,7 +329,11 @@ class ResponseService:
         return action
 
     def _prepare(
-        self, op: Operator, request: ExecutionRequest, isolation: Any = None
+        self,
+        op: Operator,
+        request: ExecutionRequest,
+        isolation: Any = None,
+        netcontrol: Any = None,
     ) -> tuple[ActionDefinition, Target, Any, ActionContext, Decision]:
         action = self._action(request.action_id)
         # 403 antes de mirar el objetivo: sin permiso no se revela nada de él.
@@ -348,6 +356,7 @@ class ResponseService:
             if target.investigation is None:
                 raise NotFoundError("Investigation not found")
         target.isolation = isolation
+        target.netcontrol = netcontrol
         params = self._params(action, request.parameters)
         ctx = self._context(op, target, params, _now())
         return action, target, params, ctx, evaluate(action, ctx)
@@ -439,11 +448,16 @@ class ResponseService:
     # --- Ejecución manual --------------------------------------------------------------------
 
     def execute(
-        self, op: Operator, request: ExecutionRequest, isolation: Any = None
+        self,
+        op: Operator,
+        request: ExecutionRequest,
+        isolation: Any = None,
+        netcontrol: Any = None,
     ) -> ExecutionOut:
-        """`isolation` solo lo pasa services/isolation_service.py (isolate_host/release)."""
+        """`isolation` solo lo pasa services/isolation_service.py (isolate_host/release) y
+        `netcontrol` solo app/netresponse/endpoint.py (netcontrol_apply/revert, Fase 7G.3)."""
         self._require_enabled()
-        action, target, params, ctx, decision = self._prepare(op, request, isolation)
+        action, target, params, ctx, decision = self._prepare(op, request, isolation, netcontrol)
         existing = self._by_idempotency(op, request.idempotency_key, action.id, request.target_id)
         if existing is not None:
             return self.execution_out(existing, deduplicated=True)
@@ -1133,6 +1147,8 @@ class ResponseService:
                 return CommandResultResponse(accepted=True, duplicate=False, status=command.status)
         if command.command_type in ISOLATION_COMMANDS:
             apply_isolation_result(self._session, execution, command, body, now)
+        if command.command_type in NETCONTROL_COMMANDS:
+            apply_netcontrol_result(self._session, execution, command, body, now)
         if succeeded:
             self._finish(execution, "succeeded", agent_actor, summary=summary, data=data)
         else:

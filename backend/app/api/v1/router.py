@@ -34,6 +34,7 @@ from app.api.v1.routes import (
     metrics,
     ndr,
     network,
+    network_response,
     processes,
     reports,
     response,
@@ -80,6 +81,7 @@ api_router.include_router(console_search.router, responses=_COMMON)
 api_router.include_router(risk.router, responses=_COMMON)
 api_router.include_router(incidents.router, responses=_COMMON)
 api_router.include_router(case_operations.router, responses=_COMMON)
+api_router.include_router(network_response.router, responses=_COMMON)
 api_router.include_router(response.router, responses=_COMMON)
 api_router.include_router(tools.router, responses=_COMMON)
 api_router.include_router(reports.router, responses=_COMMON)

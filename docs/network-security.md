@@ -128,3 +128,14 @@ devuelve usuario, rol, permisos, token CSRF y versión.
 Los logs pasan por una redacción central (`app/core/redaction.py`): contraseñas, tokens,
 cookies, CSRF, credenciales de agentes, claves de IA y la contraseña de `DATABASE_URL` se
 sustituyen por `[REDACTED]` en mensajes, campos extra y trazas.
+
+## Fase 7G: conexiones salientes a firewalls
+
+El servidor solo abre conexiones a un firewall perimetral cuando un admin habilitó un
+adaptador (desactivado por defecto) y siempre: por https con TLS 1.2+ y verificación estricta,
+a un destino de `NETWORK_ADAPTER_ALLOWED_HOSTS` (vacío = ninguno), nunca a loopback, enlace
+local, metadatos de nube ni multicast, sin seguir redirecciones, sin proxy del entorno y con
+`NETWORK_ADAPTER_TIMEOUT_SECONDS`. Las credenciales de los adaptadores se cifran con
+`NETWORK_ADAPTER_KEY_FILE` y nunca salen en la API ni en los logs. Las direcciones del servidor
+(`NETWORK_RESPONSE_SERVER_ADDRESSES`) están protegidas: ningún control puede bloquearlas. Ver
+[fase-7g-network-adapters.md](fase-7g-network-adapters.md) y [fase-7g-security.md](fase-7g-security.md).

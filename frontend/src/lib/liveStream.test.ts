@@ -2,6 +2,19 @@ import { describe, expect, it } from "vitest";
 import { backoffMs, BUFFER_SIZE, initialModel, liveReducer, streamUrl } from "./liveStream";
 
 describe("liveReducer", () => {
+  it("acepta el canal containment de 7G.7 y lo cuenta", () => {
+    let model = liveReducer(initialModel(), {
+      type: "status",
+      state: "live",
+      channels: ["containment"],
+      id: "d0-a0-i0-s0-c4",
+    });
+    expect(model.channels).toEqual(["containment"]);
+    model = liveReducer(model, { type: "item", channel: "containment", data: { id: "x" }, id: "d0-a0-i0-s0-c5", at: 1 });
+    expect(model.counts.containment).toBe(1);
+    expect(model.lastEventId).toBe("d0-a0-i0-s0-c5");
+  });
+
   it("maps server states and keeps the cursor", () => {
     let model = liveReducer(initialModel(), {
       type: "status",

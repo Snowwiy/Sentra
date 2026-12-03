@@ -1,0 +1,19 @@
+# Sentra: política local del helper de control de red (Fase 7G.3).
+# Desactivado por defecto. Solo un administrador de ESTE equipo puede activarlo.
+# Tras cambiarlo, reinicia el helper (sentra-netcontrol / SentraNetControl).
+enabled = false
+# Duración máxima de un bloqueo en minutos (1-1440). El helper lo retira solo.
+max_minutes = 240
+# Reglas propias de Sentra vivas a la vez como máximo.
+max_rules = 32
+# Permitir bloqueos de entrada (pueden cortar la administración remota).
+allow_inbound = true
+# Direcciones o redes que nunca se bloquean, además de las que el helper calcula
+# (servidor Sentra, DNS, DHCP, gateway, loopback).
+protected = []
+# agent.toml del agente: de su api_url sale el servidor Sentra (siempre protegido).
+agent_config = '/etc/sentra-agent/agent.toml'
+# Claves de firma de ESTE equipo (servidor: app.cli netcontrol-agent-key).
+key_file = '/etc/sentra-agent/netcontrol.keys'
+# Opcional: solo se aceptan órdenes para este agent_id.
+# agent_id = '00000000-0000-0000-0000-000000000000'

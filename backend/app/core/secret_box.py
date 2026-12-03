@@ -216,7 +216,15 @@ def _write_all(fd: int, text: str) -> None:
 _HEADER = "# Sentra: claves AES-256 de credenciales SNMP. La primera es la activa.\n"
 
 
-def write_new_keyring(path: Path, kid: str, readers: Iterable[str] = ()) -> None:
+def write_private_file(path: Path, text: str) -> None:
+    """Fichero nuevo (nunca sobrescribe) protegido desde el primer byte: 0600 en POSIX, DACL
+    protegida de SYSTEM y Administradores en Windows. Lo usa la CLI de claves 7G.3."""
+    _write_all(_create_key_file(path, ()), text)
+
+
+def write_new_keyring(
+    path: Path, kid: str, readers: Iterable[str] = (), header: str = _HEADER
+) -> None:
     """Crea un fichero de claves nuevo, protegido desde el primer byte (sin carrera).
 
     Nunca sobrescribe: si existe, falla (perder la clave activa deja ilegibles todos los
@@ -227,14 +235,14 @@ def write_new_keyring(path: Path, kid: str, readers: Iterable[str] = ()) -> None
     line = generate_key_line(kid)
     fd = _create_key_file(path, readers)
     try:
-        _write_all(fd, _HEADER + line + "\n")
+        _write_all(fd, header + line + "\n")
         load_keyring(path, readers)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
 
 
-def add_key(path: Path, kid: str, readers: Iterable[str] = ()) -> None:
+def add_key(path: Path, kid: str, readers: Iterable[str] = (), header: str = _HEADER) -> None:
     """Rotación de la clave maestra: añade una clave nueva AL PRINCIPIO (pasa a ser la activa).
 
     Conserva las anteriores para descifrar lo ya guardado hasta que `snmp-rekey` lo vuelva a
@@ -259,7 +267,7 @@ def add_key(path: Path, kid: str, readers: Iterable[str] = ()) -> None:
     try:
         fd = _create_key_file(tmp, readers)
         created = True
-        _write_all(fd, _HEADER + "".join(entry + "\n" for entry in [new_line, *lines]))
+        _write_all(fd, header + "".join(entry + "\n" for entry in [new_line, *lines]))
         rotated = load_keyring(tmp, readers)
         if set(rotated.keys) != {kid, *current.keys} or rotated.active_kid != kid:
             raise SecretStoreError("rotated key file does not contain every previous key")

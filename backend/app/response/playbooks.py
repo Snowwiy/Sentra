@@ -206,4 +206,65 @@ BUILTIN_PLAYBOOKS: tuple[BuiltinPlaybook, ...] = (
             {"action_id": "collect_response_bundle"},
         ),
     ),
+    # Fase 7G.5: SOAR de contención. Reúnen contexto (solo lectura) y terminan preparando
+    # BORRADORES de controles de red. Ningún paso envía, aprueba ni aplica: lo disruptivo
+    # siempre lo deciden personas (envío, aprobación dual y despacho).
+    *(
+        BuiltinPlaybook(
+            key=f"contain_{scenario}",
+            version=1,
+            name=f"Contención: {title}",
+            description=f"{detail} Termina con borradores de controles de red para revisar;"
+            " no aplica nada.",
+            steps=(
+                *({"action_id": a} for a in context),
+                {"action_id": "collect_response_bundle"},
+                {"action_id": "prepare_network_containment", "parameters": {"scenario": scenario}},
+            ),
+        )
+        for scenario, title, detail, context in (
+            (
+                "ioc_ip",
+                "IP maliciosa",
+                "Contexto de inteligencia de amenazas y timeline del equipo.",
+                ("refresh_threat_context", "collect_timeline"),
+            ),
+            (
+                "persistent_comms",
+                "comunicación persistente",
+                "Contexto NDR (flujos y anomalías) y timeline.",
+                ("collect_ndr_context", "collect_timeline"),
+            ),
+            (
+                "endpoint_compromise",
+                "equipo comprometido",
+                "Timeline, reevaluación de detecciones y riesgo.",
+                ("collect_timeline", "reevaluate_detections", "recalculate_risk"),
+            ),
+            (
+                "dns_anomaly",
+                "anomalía DNS",
+                "Contexto NDR del equipo (nombres DNS/SNI).",
+                ("collect_ndr_context",),
+            ),
+            (
+                "siem_high_priority",
+                "evento SIEM prioritario",
+                "Timeline y reevaluación de detecciones.",
+                ("collect_timeline", "reevaluate_detections"),
+            ),
+            (
+                "ndr_correlated",
+                "anomalías NDR correlacionadas",
+                "Contexto NDR, timeline y riesgo.",
+                ("collect_ndr_context", "collect_timeline", "recalculate_risk"),
+            ),
+            (
+                "unauthorized_access",
+                "acceso no autorizado",
+                "Contexto de amenazas y timeline de inicios de sesión.",
+                ("refresh_threat_context", "collect_timeline"),
+            ),
+        )
+    ),
 )

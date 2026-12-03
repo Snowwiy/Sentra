@@ -41,10 +41,16 @@ COLLECT_TELEMETRY = "collect_telemetry"
 COLLECT_DIAGNOSTICS = "collect_diagnostics"
 ISOLATE_HOST = "isolate_host"
 RELEASE_ISOLATION = "release_isolation"
+# Fase 7G.3: control de red del equipo (sobre firmado que solo valida el helper).
+NETCONTROL_APPLY = "netcontrol_apply"
+NETCONTROL_REVERT = "netcontrol_revert"
+NETCONTROL_TYPES = frozenset({NETCONTROL_APPLY, NETCONTROL_REVERT})
 COLLECT_TYPES = frozenset(
     {COLLECT_INVENTORY, COLLECT_PROCESSES, COLLECT_EVENTS, COLLECT_TELEMETRY, COLLECT_DIAGNOSTICS}
 )
-COMMAND_TYPES = COLLECT_TYPES | FORENSIC_TYPES | {ISOLATE_HOST, RELEASE_ISOLATION}
+COMMAND_TYPES = (
+    COLLECT_TYPES | FORENSIC_TYPES | {ISOLATE_HOST, RELEASE_ISOLATION} | NETCONTROL_TYPES
+)
 # Capacidades de telemetría (no son comandos): las anuncia el heartbeat (contrato 6E).
 TELEMETRY_ACTIVITY = "telemetry_activity"
 TELEMETRY_PROCESS_TREE = "telemetry_process_tree"
@@ -61,7 +67,11 @@ _PARAM_KEYS = {
     FORENSIC_FILE_METADATA: frozenset({"path", "hash"}),
     ISOLATE_HOST: frozenset({"session_id", "expires_at"}),
     RELEASE_ISOLATION: frozenset({"session_id"}),
+    NETCONTROL_APPLY: frozenset({"envelope", "signature"}),
+    NETCONTROL_REVERT: frozenset({"envelope", "signature"}),
 }
+# Tamaño máximo del sobre: el helper lo valida entero; aquí solo se acota.
+_ENVELOPE_MAX_KEYS = 24
 # Resultados recordados para reentregas (acotado: no crece con el tiempo).
 REMEMBERED_RESULTS = 64
 # Resultados pendientes de enviar tras un corte de red (acotado igual).
@@ -85,6 +95,7 @@ def capabilities(
     process_network: bool = False,
     sysmon: bool = False,
     isolation: bool = False,
+    netcontrol: bool = False,
 ) -> list[str]:
     """Lo que este agente sabe hacer en este sistema (lo que declara al servidor).
 
@@ -108,6 +119,9 @@ def capabilities(
             found.add(TELEMETRY_SYSMON)
     if isolation and (platform == "win32" or platform.startswith("linux")):
         found |= {ISOLATE_HOST, RELEASE_ISOLATION}
+    # Fase 7G.3: solo con el helper sentra-netcontrol instalado, habilitado y sano.
+    if netcontrol and (platform == "win32" or platform.startswith("linux")):
+        found |= NETCONTROL_TYPES
     return sorted(found)
 
 
@@ -158,6 +172,14 @@ def parse_command_full(
         except PathRejectedError as exc:
             raise CommandRejectedError(exc.code, str(exc)) from exc
         return ParsedCommand(request_id, kind, {"path": path, "hash": params["hash"]})
+    if kind in NETCONTROL_TYPES:
+        envelope, signature = params["envelope"], params["signature"]
+        if not isinstance(envelope, dict) or len(envelope) > _ENVELOPE_MAX_KEYS:
+            raise CommandRejectedError("invalid_params", "envelope must be a small object")
+        if not isinstance(signature, str) or not 1 <= len(signature) <= 64:
+            raise CommandRejectedError("invalid_params", "signature must be a short string")
+        # El agente no interpreta el sobre ni tiene la clave: lo valida el helper.
+        return ParsedCommand(request_id, kind, {"envelope": envelope, "signature": signature})
     session = _uuid_param(params["session_id"])
     if kind == RELEASE_ISOLATION:
         return ParsedCommand(request_id, kind, {"session_id": session})

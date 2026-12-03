@@ -24,6 +24,10 @@
     que retire sus reglas (grupo "Sentra Isolation") y después elimina su servicio. Su
     política (C:\ProgramData\Sentra\Isolation) solo se borra con -Purge.
 
+    Fase 7G.3: lo mismo con el helper de control de red (SentraNetControl): retira sus
+    bloqueos (grupo "Sentra Network Control" y sus tareas de respaldo) antes de eliminar el
+    servicio. Su política (C:\ProgramData\Sentra\NetControl) solo se borra con -Purge.
+
     El perfil de Windows de la cuenta virtual (creado por el sistema) no se toca.
 #>
 [CmdletBinding()]
@@ -36,6 +40,7 @@ $ErrorActionPreference = 'Stop'
 
 $ServiceName = 'SentraAgent'
 $IsolationServiceName = 'SentraIsolation'
+$NetControlServiceName = 'SentraNetControl'
 $EventLogReadersSid = 'S-1-5-32-573'
 
 function Write-Step([string]$Message) { Write-Host "sentra-agent: $Message" }
@@ -135,6 +140,23 @@ function Remove-IsolationHelper([string]$InstallDir) {
     Write-Step 'helper de aislamiento eliminado'
 }
 
+function Remove-NetControlHelper([string]$InstallDir) {
+    $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$NetControlServiceName'" -ErrorAction SilentlyContinue
+    if (-not $service) { return }
+    # Igual que el de aislamiento: primero retira sus bloqueos, después se quita el servicio.
+    $python = Join-Path $InstallDir 'runtime\python.exe'
+    if (Test-Path -LiteralPath $python -PathType Leaf) {
+        $revert = Invoke-Native -FilePath $python -Arguments @('-I', '-m', 'sentra_agent.netcontrol_helper', 'revert')
+        if ($revert.ExitCode -ne 0) { Write-Warn "el helper de control de red no confirmó la retirada de sus reglas: $($revert.Output)" }
+    }
+    if ($service.State -ne 'Stopped') {
+        Stop-Service -Name $NetControlServiceName -Force -ErrorAction SilentlyContinue
+    }
+    $result = Invoke-Native -FilePath (Join-Path $env:SystemRoot 'System32\sc.exe') -Arguments @('delete', $NetControlServiceName)
+    if ($result.ExitCode -ne 0) { throw "sc.exe delete $NetControlServiceName falló ($($result.ExitCode)): $($result.Output)" }
+    Write-Step 'helper de control de red eliminado'
+}
+
 function Invoke-Uninstall {
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -145,6 +167,7 @@ function Invoke-Uninstall {
     Set-Location -LiteralPath $env:SystemRoot
 
     Remove-IsolationHelper $paths.InstallDir
+    Remove-NetControlHelper $paths.InstallDir
     Remove-AgentService
     Remove-EventLogAccess
     if (Test-Path -LiteralPath $paths.InstallDir) {
@@ -156,9 +179,11 @@ function Invoke-Uninstall {
         if (Test-Path -LiteralPath $paths.DataDir) {
             Remove-Item -LiteralPath $paths.DataDir -Recurse -Force
         }
-        $isolationDir = Join-Path $paths.SentraDir 'Isolation'
-        if (Test-Path -LiteralPath $isolationDir) {
-            Remove-Item -LiteralPath $isolationDir -Recurse -Force
+        foreach ($helperDir in @('Isolation', 'NetControl')) {
+            $dir = Join-Path $paths.SentraDir $helperDir
+            if (Test-Path -LiteralPath $dir) {
+                Remove-Item -LiteralPath $dir -Recurse -Force
+            }
         }
         # ProgramData\Sentra solo se borra si queda vacía (podría alojar otros componentes).
         if ((Test-Path -LiteralPath $paths.SentraDir) -and -not (Get-ChildItem -LiteralPath $paths.SentraDir -Force)) {

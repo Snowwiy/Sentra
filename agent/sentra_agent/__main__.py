@@ -77,6 +77,11 @@ def main(argv: list[str] | None = None) -> int:
         from sentra_agent.isolation_helper import main as helper_main
 
         return helper_main(args_list[1:])
+    if args_list[:1] == ["netcontrol-helper"]:
+        # Fase 7G.3: mismo lanzador para la unidad sentra-netcontrol (helper separado).
+        from sentra_agent.netcontrol_helper import main as netcontrol_main
+
+        return netcontrol_main(args_list[1:])
     parser = argparse.ArgumentParser(prog="sentra-agent", description="Sentra endpoint agent")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--config", type=Path, help="TOML config file (see agent.example.toml)")

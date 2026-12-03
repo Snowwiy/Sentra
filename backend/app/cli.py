@@ -892,6 +892,132 @@ def _snmp_keygen(file: str | None, kid: str | None, add: bool) -> int:
     return 0
 
 
+def _netcontrol_keygen(file: str | None, kid: str | None, add: bool) -> int:
+    """Fase 7G.3: claves maestras de firma de las órdenes al helper sentra-netcontrol.
+
+    Mismo formato y mismas comprobaciones de permisos que el fichero de claves SNMP. Nunca
+    imprime una clave.
+    """
+    from app.core.secret_box import add_key, write_new_keyring
+    from app.netresponse.signing import KEY_FILE_HEADER
+
+    settings = get_settings()
+    target = file or settings.network_response_signing_key_file
+    if not target:
+        print("set NETWORK_RESPONSE_SIGNING_KEY_FILE or pass --file", file=sys.stderr)
+        return 2
+    path = Path(target)
+    key_id = kid or datetime.now(UTC).strftime("n%Y%m%d%H%M%S")
+    try:
+        if add:
+            add_key(path, key_id, settings.snmp_key_readers, header=KEY_FILE_HEADER)
+        else:
+            write_new_keyring(path, key_id, settings.snmp_key_readers, header=KEY_FILE_HEADER)
+    except FileExistsError:
+        print(f"{path} already exists; use --add to rotate the signing key", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, SecretStoreError) as exc:
+        print(f"cannot write {path}: {exc}", file=sys.stderr)
+        return 1
+    print(f"active network control signing key {key_id!r} written to {path}")
+    if add:
+        print("re-issue every agent key file (netcontrol-agent-key) before removing old keys")
+    return 0
+
+
+def _adapter_keygen(file: str | None, kid: str | None, add: bool) -> int:
+    """Fase 7G.4: clave que cifra las credenciales de los adaptadores perimetrales.
+
+    Mismo formato y comprobaciones que la de SNMP, en un fichero distinto: comprometer una no
+    descifra las credenciales de la otra. Nunca imprime la clave.
+    """
+    from app.core.secret_box import add_key, write_new_keyring
+
+    settings = get_settings()
+    target = file or settings.network_adapter_key_file
+    if not target:
+        print("set NETWORK_ADAPTER_KEY_FILE or pass --file", file=sys.stderr)
+        return 2
+    path = Path(target)
+    key_id = kid or datetime.now(UTC).strftime("a%Y%m%d%H%M%S")
+    header = "# Sentra: claves de cifrado de credenciales de adaptadores (7G.4). Activa: primera.\n"
+    try:
+        if add:
+            add_key(path, key_id, settings.snmp_key_readers, header=header)
+        else:
+            write_new_keyring(path, key_id, settings.snmp_key_readers, header=header)
+    except FileExistsError:
+        print(f"{path} already exists; use --add to rotate the adapter key", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, SecretStoreError) as exc:
+        print(f"cannot write {path}: {exc}", file=sys.stderr)
+        return 1
+    print(f"active network adapter key {key_id!r} written to {path}")
+    if add:
+        print("now run: python -m app.cli network-adapter-rekey (keep old keys until 0 unreadable)")
+    return 0
+
+
+def _adapter_rekey(session: Session) -> int:
+    from app.services.network_adapter_service import rekey_all
+
+    try:
+        counts = rekey_all(session, get_settings())
+    except SecretStoreUnavailableError as exc:
+        print(f"adapter key unavailable: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"rekeyed {counts['rekeyed']}, already current {counts['already_current']},"
+        f" unreadable {counts['unreadable']}"
+    )
+    if counts["unreadable"]:
+        print("do NOT remove old keys: set the unreadable credentials again first", file=sys.stderr)
+        return 1
+    print("every adapter credential now uses the active key; old keys may be removed")
+    return 0
+
+
+def _netcontrol_agent_key(agent_id: str, out: str) -> int:
+    """Fichero de claves de UN equipo para su helper sentra-netcontrol (claves derivadas).
+
+    Se escribe con permisos privados y nunca se imprime: el administrador lo copia al equipo
+    (ruta key_file de netcontrol.toml), donde solo SYSTEM/root lo leen.
+    """
+    from uuid import UUID
+
+    from app.core.secret_box import write_private_file
+    from app.netresponse.signing import (
+        AGENT_KEY_HEADER,
+        SigningUnavailableError,
+        agent_key_lines,
+        load_signing_keyring,
+    )
+
+    try:
+        agent = UUID(agent_id)
+    except ValueError:
+        print("--agent-id must be the agent UUID", file=sys.stderr)
+        return 2
+    try:
+        keyring = load_signing_keyring(get_settings())
+    except SigningUnavailableError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    path = Path(out)
+    lines = agent_key_lines(keyring, agent)
+    text = AGENT_KEY_HEADER + f"# agent_id = {agent}\n" + "".join(f"{line}\n" for line in lines)
+    try:
+        write_private_file(path, text)
+    except FileExistsError:
+        print(f"{path} already exists; remove it first", file=sys.stderr)
+        return 1
+    except (OSError, SecretStoreError) as exc:
+        print(f"cannot write {path}: {exc}", file=sys.stderr)
+        return 1
+    print(f"network control key file for agent {agent} written to {path} ({len(lines)} keys)")
+    return 0
+
+
 def _snmp_rekey(session: Session) -> int:
     from app.services.snmp_profile_service import rekey_all
 
@@ -1162,6 +1288,30 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser(
         "snmp-rekey", help="re-encrypt every SNMP profile with the active key (Fase 6B)"
     )
+    nc_keygen = commands.add_parser(
+        "netcontrol-keygen",
+        help="create the network control signing key file or add a new active key (7G.3)",
+    )
+    nc_keygen.add_argument("--file", help="key file (default: NETWORK_RESPONSE_SIGNING_KEY_FILE)")
+    nc_keygen.add_argument("--kid", help="key id (default: n<UTC timestamp>)")
+    nc_keygen.add_argument("--add", action="store_true", help="add a new active key (rotation)")
+    nc_agent = commands.add_parser(
+        "netcontrol-agent-key",
+        help="write the derived signing keys of ONE agent for its sentra-netcontrol helper",
+    )
+    nc_agent.add_argument("--agent-id", required=True, help="agent UUID")
+    nc_agent.add_argument("--out", required=True, help="new file to write (never overwritten)")
+    ad_keygen = commands.add_parser(
+        "network-adapter-keygen",
+        help="create the adapter credential key file or add a new active key (7G.4)",
+    )
+    ad_keygen.add_argument("--file", help="key file (default: NETWORK_ADAPTER_KEY_FILE)")
+    ad_keygen.add_argument("--kid", help="key id (default: a<UTC timestamp>)")
+    ad_keygen.add_argument("--add", action="store_true", help="add a new active key (rotation)")
+    commands.add_parser(
+        "network-adapter-rekey",
+        help="re-encrypt every adapter credential with the active key (7G.4)",
+    )
     capacity = commands.add_parser(
         "capacity-report",
         help="read-only size, rows and retention of every history table (Fase 7D.2)",
@@ -1201,6 +1351,12 @@ def main(argv: list[str] | None = None) -> int:
         return _discover(args.target)
     if args.command == "snmp-keygen":
         return _snmp_keygen(args.file, args.kid, args.add)
+    if args.command == "netcontrol-keygen":
+        return _netcontrol_keygen(args.file, args.kid, args.add)
+    if args.command == "netcontrol-agent-key":
+        return _netcontrol_agent_key(args.agent_id, args.out)
+    if args.command == "network-adapter-keygen":
+        return _adapter_keygen(args.file, args.kid, args.add)
 
     with get_sessionmaker()() as session:
         if args.command == "list-agents":
@@ -1243,6 +1399,8 @@ def main(argv: list[str] | None = None) -> int:
             return _threat_intel_status(session)
         if args.command == "snmp-rekey":
             return _snmp_rekey(session)
+        if args.command == "network-adapter-rekey":
+            return _adapter_rekey(session)
         if args.command == "capacity-report":
             return _capacity_report(session, args.exact, args.output)
         if args.command == "audit-7b":

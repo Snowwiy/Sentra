@@ -26,6 +26,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     Uuid,
@@ -117,7 +118,7 @@ class IncidentTask(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
 
 
-CONTROL_TYPES = (
+LEGACY_CONTROL_TYPES = (
     "block_port",
     "block_service",
     "block_address",
@@ -125,7 +126,55 @@ CONTROL_TYPES = (
     "restrict_site_access",
     "prevent_upload",
 )
-CONTROL_STATUSES = ("pending_approval", "approved", "rejected", "cancelled", "expired")
+# Fase 7G.1: tipos del catálogo cerrado de controles (app/netresponse/catalog.py). Solo se
+# crean por la API 7G (contract_version=2); la API 7A.6 sigue aceptando solo los anteriores.
+CONTROL_TYPES_7G = (
+    "endpoint_block_ip",
+    "endpoint_block_flow",
+    "perimeter_block_ip",
+    "dns_block_domain",
+    "vlan_quarantine",
+    "manual_containment",
+)
+CONTROL_TYPES = LEGACY_CONTROL_TYPES + CONTROL_TYPES_7G
+LEGACY_CONTROL_STATUSES = ("pending_approval", "approved", "rejected", "cancelled", "expired")
+# Fase 7G.1: `status` resume la DECISIÓN para el código 7A.6 (contadores del caso, fusión de
+# incidentes). `draft` = aún no enviada a aprobación; `closed` = aprobada pero ya terminada
+# técnicamente (fallida, revertida o simulada). El estado técnico completo está en `state`.
+CONTROL_STATUSES = (*LEGACY_CONTROL_STATUSES, "draft", "closed")
+EXECUTION_MODES = ("manual", "dry_run", "managed")
+# Máquina de estados 7G (app/netresponse/states.py). La decisión humana (pending_approval,
+# approved, rejected) y el resultado técnico (applied, failed, unknown...) son estados
+# distintos: una aprobación nunca se presenta como una regla aplicada.
+CONTROL_STATES = (
+    "draft",
+    "pending_approval",
+    "approved",
+    "queued",
+    "applying",
+    "verifying",
+    "applied",
+    "rejected",
+    "cancelled",
+    "expired",
+    "failed",
+    "unknown",
+    "reverting",
+    "reverted",
+    "revert_failed",
+    "simulated",
+)
+# Estados en los que el control puede estar (o llegar a estar) aplicado en un ejecutor.
+ACTIVE_CONTROL_STATES = (
+    "approved",
+    "queued",
+    "applying",
+    "verifying",
+    "applied",
+    "unknown",
+    "reverting",
+    "revert_failed",
+)
 # Qué pasó con una solicitud aprobada. `not_evaluated` mientras no está aprobada.
 ENFORCEMENT_STATUSES = ("not_evaluated", "no_enforcement_point", "applied_manually")
 OPEN_CONTROL_STATUSES = ("pending_approval", "approved")
@@ -136,6 +185,13 @@ class NetworkControlRequest(Base):
     __table_args__ = (
         CheckConstraint(_in("control_type", CONTROL_TYPES), name="ck_network_controls_type"),
         CheckConstraint(_in("status", CONTROL_STATUSES), name="ck_network_controls_status"),
+        CheckConstraint(_in("execution_mode", EXECUTION_MODES), name="ck_network_controls_mode"),
+        CheckConstraint(_in("state", CONTROL_STATES), name="ck_network_controls_state"),
+        CheckConstraint("contract_version IN (1, 2)", name="ck_network_controls_contract"),
+        CheckConstraint(
+            "contract_version = 1 OR executor_kind IS NOT NULL",
+            name="ck_network_controls_v2_executor",
+        ),
         CheckConstraint(
             _in("enforcement_status", ENFORCEMENT_STATUSES),
             name="ck_network_controls_enforcement",
@@ -171,6 +227,50 @@ class NetworkControlRequest(Base):
             "ix_network_controls_applier",
             "applied_by_user_id",
             postgresql_where=text("applied_by_user_id IS NOT NULL"),
+        ),
+        # Fase 7G.1.
+        Index(
+            "ix_network_controls_reverter",
+            "reverted_by_user_id",
+            postgresql_where=text("reverted_by_user_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_network_controls_apply_exec",
+            "apply_execution_id",
+            postgresql_where=text("apply_execution_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_network_controls_revert_exec",
+            "revert_execution_id",
+            postgresql_where=text("revert_execution_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_network_control_requests_adapter",
+            "adapter_id",
+            postgresql_where=text("adapter_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_network_controls_v2_state",
+            "state",
+            "active_until",
+            postgresql_where=text("contract_version = 2"),
+        ),
+        # Anti-duplicado: el mismo control material sobre el mismo ejecutor no puede estar
+        # vivo dos veces (doble clic, dos analistas a la vez, un playbook repetido).
+        Index(
+            "uq_network_controls_active_key",
+            "active_key",
+            unique=True,
+            postgresql_where=text(
+                "active_key IS NOT NULL AND " + _in("state", ACTIVE_CONTROL_STATES)
+            ),
+        ),
+        Index(
+            "uq_network_controls_idempotency",
+            "requested_by_user_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
     )
 
@@ -214,3 +314,59 @@ class NetworkControlRequest(Base):
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     applied_note: Mapped[str | None] = mapped_column(String(1000))
     version: Mapped[int] = mapped_column(Integer, default=1)
+
+    # --- Fase 7G.1 (contrato v2, docs/fase-7g-architecture.md) -------------------------------
+    # 1 = solicitud 7A.6 (solo registro y aplicación manual); 2 = solicitud 7G.
+    contract_version: Mapped[int] = mapped_column(SmallInteger, default=1)
+    # manual: instrucciones para el operador (nunca "managed" aunque alguien la aplique);
+    # dry_run: validación y vista previa en el ejecutor SIN cambios; managed: ejecutor real.
+    execution_mode: Mapped[str] = mapped_column(String(16), default="manual")
+    state: Mapped[str] = mapped_column(String(16), default="pending_approval")
+    # endpoint_agent, perimeter_adapter, dns_adapter o manual.
+    executor_kind: Mapped[str | None] = mapped_column(String(24))
+    risk_level: Mapped[str | None] = mapped_column(String(16))
+    # Duración pedida del control aplicado; al vencer se revierte (TTL).
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    # SHA-256 del alcance material (tipo, objetivo, sentido, ejecutor, identidad, modo,
+    # duración). Las aprobaciones se ligan a él: cambiar cualquiera de esos datos las anula.
+    material_hash: Mapped[str | None] = mapped_column(String(64))
+    material_version: Mapped[int] = mapped_column(Integer, default=1)
+    # Qué motivó la solicitud (detection, ndr_anomaly, siem_event, alert, threat_indicator).
+    source_type: Mapped[str | None] = mapped_column(String(24))
+    source_public_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    source_label: Mapped[str | None] = mapped_column(String(255))
+    # Identidad del ejecutor fijada al crear: si el activo cambia de agente (reasignado,
+    # reenrolado) la solicitud no viaja sola al equipo nuevo.
+    executor_agent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    target_identity: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Evaluación de direcciones protegidas en el servidor (el ejecutor repite la suya).
+    protection: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    evidence_before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    verification: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Hasta cuándo puede estar aplicado (aplicación + duración); el barrido revierte después.
+    active_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revert_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reverted_by: Mapped[str | None] = mapped_column(String(64))
+    reverted_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    revert_reason: Mapped[str | None] = mapped_column(String(500))
+    apply_execution_id: Mapped[int | None] = mapped_column(
+        ForeignKey("response_executions.id", ondelete="SET NULL")
+    )
+    revert_execution_id: Mapped[int | None] = mapped_column(
+        ForeignKey("response_executions.id", ondelete="SET NULL")
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    # 7G.2: aprobaciones exigidas al pedirlo (evidencia; un ajuste posterior no las rebaja).
+    required_approvals: Mapped[int | None] = mapped_column(SmallInteger)
+    # 7G.4: adaptador perimetral fijado al pedirlo (forma parte de la huella material).
+    adapter_id: Mapped[int | None] = mapped_column(
+        ForeignKey("network_adapters.id", ondelete="SET NULL")
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(64))
+    active_key: Mapped[str | None] = mapped_column(String(200))

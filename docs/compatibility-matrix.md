@@ -1,7 +1,25 @@
-# Matriz de compatibilidad (Fase 7F, Sentra 0.9.0)
+# Matriz de compatibilidad (Fase 7G, Sentra 0.10.0)
 
-Servidor, frontend y sensor 0.9.0; agente 0.7.1 sin cambios. Migraciones 0057-0059 (cabeza
-0059). Detalle en docs/fase-7f.md.
+Servidor y frontend 0.10.0; agente 0.8.0; sensor 0.9.0 sin cambios. Migraciones 0060-0063
+(cabeza 0063). Detalle en docs/fase-7g.md.
+
+| Componente | Versión 7G | ¿Cambia? | Notas |
+| --- | --- | --- | --- |
+| Servidor (backend) | 0.10.0 | Sí | API `/network-response`, ejecutores, adaptadores, SOAR, canal Live SOC `containment` |
+| Frontend | 0.10.0 | Sí | Página SOAR, asistente de contención en el caso, canal de contención en Live SOC |
+| Agente | 0.8.0 | Sí | Helper opcional `sentra-netcontrol` (desactivado por defecto) y su estado en el heartbeat |
+| Sensor | 0.9.0 | No | La respuesta de red no usa el sensor |
+
+| Cliente | Servidor 0.9.0 | Servidor 0.10.0 |
+| --- | --- | --- |
+| Agente 0.7.1 | Completo | Completo, sin helper: los controles de equipo solo como plan manual (ejecutor no disponible) |
+| Agente 0.8.0 | Completo: el servidor ignora el estado del helper | Completo |
+| Frontend 0.9.0 | Completo | Compatible: no muestra SOAR; los controles 7G no aparecen en la lista 7A.6 |
+| Frontend 0.10.0 | SOAR recibe 404 | Completo |
+| Sensor 0.9.0 | Completo | Completo |
+| Cursor Live SOC de 7F (`d-a-i-s`) | Completo | Válido; el canal `containment` empieza en el presente |
+
+## Fase 7F (Sentra 0.9.0)
 
 | Componente | Versión 7F | ¿Cambia? | Notas |
 | --- | --- | --- | --- |

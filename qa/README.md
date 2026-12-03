@@ -287,6 +287,19 @@ hunting y la consulta del Live SOC. Usa la base de `DATABASE_URL` (solo una base
 propia), crea una fuente `perf-siem-` y la borra con sus eventos al terminar. Resultados de
 referencia en [docs/fase-7f.md](../docs/fase-7f.md).
 
+### Rendimiento sintético de la Fase 7G (SOAR)
+
+```powershell
+cd backend
+$env:PYTHONPATH = "."
+.venv\Scripts\python.exe ..\qa\perf_soar.py   # --n 20000 --protected 2000 --runs 30 [--no-db]
+```
+
+En memoria mide huellas materiales, comprobaciones de direcciones protegidas y firmas HMAC de
+órdenes; con la base de `DATABASE_URL` (solo lectura, base de pruebas propia) mide la
+consulta del Live SOC en los cinco canales con y sin seguimiento de huecos. No toca redes,
+firewalls ni agentes. Resultados de referencia en [docs/fase-7g.md](../docs/fase-7g.md).
+
 ### Fase 4M: producción y dashboard paginado
 
 `qa/e2e_production.py` (solo stdlib) prueba la API en modo producción detrás de un Caddy real

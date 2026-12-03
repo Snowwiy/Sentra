@@ -64,6 +64,8 @@ class AlertRule(enum.StrEnum):
     # Fase 6E.7: el estado de aislamiento que informa el equipo no coincide con la sesión del
     # servidor (aislado sin sesión, sesión aislada sin reglas, liberación no confirmada...).
     ISOLATION_STATE = "isolation_state"
+    # Fase 7G.3: un control de red del equipo no coincide con Sentra o su reversión falló.
+    NETWORK_CONTROL_STATE = "network_control_state"
 
 
 class AlertSeverity(enum.StrEnum):

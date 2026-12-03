@@ -538,8 +538,12 @@ def test_builtin_playbooks_are_low_risk_and_runnable_by_analyst(
     agent = _agent(client)
     items = _ok(client.get(f"{R}/playbooks"))["items"]
     builtins = {p["key"]: p for p in items if p["builtin"]}
+    # Fase 7G.5: más los siete de contención SOAR (solo preparan borradores).
     assert set(builtins) == {"investigate_endpoint", "refresh_asset_analysis",
-                             "investigate_detection", "investigate_network_anomaly"}  # fmt: skip
+                             "investigate_detection", "investigate_network_anomaly",
+                             *(f"contain_{s}" for s in ("ioc_ip", "persistent_comms",
+                               "endpoint_compromise", "dns_anomaly", "siem_high_priority",
+                               "ndr_correlated", "unauthorized_access"))}  # fmt: skip
     assert all(p["risk_level"] == "low" and p["required_role"] == "analyst"
                for p in builtins.values())  # fmt: skip
     authenticate(client, engine, "analyst")
