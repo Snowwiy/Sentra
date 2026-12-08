@@ -29,9 +29,12 @@ Reglas (`app/netresponse/states.py`, comprobadas por tests):
 - Aprueba o rechaza quien tiene `network_controls:approve` (admin).
 - **Nadie aprueba ni rechaza su propia solicitud**, en ningún modo. El solicitante cancela.
 - Riesgo alto o crítico (bloqueos en equipo o perímetro, cuarentena de VLAN): hacen falta
-  `NETWORK_RESPONSE_HIGH_RISK_APPROVALS` personas distintas (2 por defecto, aprobación dual).
-  Riesgo medio: 1. Un riesgo desconocido se trata como crítico.
-- El número exigido se guarda en el control al pedirlo (`required_approvals`): bajar el
+  `NETWORK_RESPONSE_HIGH_RISK_APPROVALS` personas distintas (2 o 3; nunca menos de 2 por
+  decisión de Jesus del 2026-12-03). Riesgo medio: 1. Un riesgo desconocido se trata como
+  crítico.
+- Sin las aprobaciones necesarias solo queda el procedimiento manual: el control nunca se
+  omite. Una instalación con un solo administrador no puede aprobar riesgo alto o crítico.
+- El número exigido se guarda en el control al pedirlo (`required_approvals`): cambiar el
   ajuste después no rebaja lo que se exigió a un control ya pedido.
 - La misma persona no cuenta dos veces (índice único parcial en
   `network_control_approvals`).

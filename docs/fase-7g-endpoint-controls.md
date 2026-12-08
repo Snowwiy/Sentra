@@ -118,14 +118,21 @@ Un resultado repetido o tardío no reabre un control terminado (queda en el hist
 - El barrido `response-engine` cierra órdenes sin resultado: no entregada -> `failed` (o
   `revert_failed` en una reversión); entregada sin respuesta -> `unknown`.
 
-## Instalación del helper (manual, desactivado por defecto)
+## Instalación del helper (opcional, solo laboratorio)
 
-Linux (paquete o tarball del agente 0.8.0):
+Decisión de Jesus (2026-12-03): el helper es un componente opcional. Ningún instalador lo
+instala ni lo activa con el agente; hace falta que un administrador lo elija expresamente.
+Mientras no supere la QA física, el servidor en `ENVIRONMENT=production` no le envía órdenes
+(`pending_physical_qa`): solo hay planes manuales.
+
+Linux (paquete del agente 0.8.0; la unidad viene como plantilla y no está registrada):
 
 ```bash
 sudo install -m 0600 netcontrol.keys /etc/sentra-agent/netcontrol.keys   # del servidor
 sudo install -m 0644 /opt/sentra-agent/share/netcontrol.toml.example /etc/sentra-agent/netcontrol.toml
 # editar enabled = true solo en un equipo de laboratorio autorizado
+sudo install -m 0644 /opt/sentra-agent/share/sentra-netcontrol.service /etc/systemd/system/
+sudo systemctl daemon-reload
 sudo systemctl enable --now sentra-netcontrol
 ```
 

@@ -115,6 +115,13 @@ def site_adapter(session: Session, site: Site | None) -> NetworkAdapter | None:
 
 def usable(settings: Settings, adapter: NetworkAdapter) -> tuple[bool, str | None, str]:
     """Comprobación sin red: ¿se podría usar ahora este adaptador?"""
+    from app.netresponse.executors import lab_only
+
+    # Decisión de Jesus: OPNsense es experimental y de laboratorio. En producción no se
+    # habilita ni se usa (habilitar y despachar pasan por aquí).
+    blocked = lab_only(settings, "perimeter_adapter")
+    if blocked is not None:
+        return False, blocked.reason, blocked.detail
     info = kind_info(adapter.kind)
     if info is None or info.support == "unsupported":
         return False, "unsupported", "El tipo de adaptador no está soportado."
@@ -202,6 +209,15 @@ def _address(control: NetworkControlRequest) -> str:
 def _apply(
     session: Session, settings: Settings, control: NetworkControlRequest, now: datetime
 ) -> None:
+    from app.netresponse.executors import lab_only
+
+    if lab_only(settings, "perimeter_adapter") is not None:
+        # Un control en cola de antes del paso a producción no llega al firewall.
+        control.result = {"outcome": "failed", "applied": False, "error_code": "lab_only"}
+        _move(
+            session, control, "failed", "failed", "No enviado: adaptador solo de laboratorio", now
+        )
+        return
     adapter_row = _adapter_for(session, control)
     if adapter_row is None or not adapter_row.enabled:
         control.result = {"outcome": "failed", "applied": False, "error_code": "adapter_missing"}

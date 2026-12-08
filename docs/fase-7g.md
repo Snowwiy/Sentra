@@ -38,6 +38,13 @@ nuevas.
 | 7G.6 | Consola SOAR (`/soar`): bandeja por estados, detalle con decisiones y línea de tiempo, asistente de 12 pasos desde el caso, ejecutores | Implementado; vitest con respuestas simuladas, **sin navegador real** |
 | 7G.7 | Live SOC: huecos de commit recuperados sin Redis y canal `containment`; pruebas de seguridad; rendimiento sintético; documentación de QA | Implementado y probado en la nube |
 
+## Decisiones de seguridad (Jesus, 2026-12-03)
+
+Helper `sentra-netcontrol` opcional y nunca instalado ni activado por el instalador; dos
+administradores distintos del solicitante para riesgo alto o crítico, sin forma de bajarlo;
+helper y OPNsense limitados a laboratorio (no disponibles con `ENVIRONMENT=production`) hasta
+superar la QA física. Detalle en [fase-7g-security.md](fase-7g-security.md). Aplicado en 7G-Fix1.
+
 ## Ajustes nuevos (todos opcionales, fijados en `backend/tests/conftest.py`)
 
 | Variable | Defecto | Uso |
@@ -49,7 +56,7 @@ nuevas.
 | `NETWORK_RESPONSE_MAX_ACTIVE_PER_ASSET` | 20 | Controles vivos por activo |
 | `NETWORK_RESPONSE_REQUEST_TTL_MINUTES` | 240 | Plazo para decidir |
 | `NETWORK_RESPONSE_APPROVAL_TTL_MINUTES` | 60 | Plazo para despachar lo aprobado |
-| `NETWORK_RESPONSE_HIGH_RISK_APPROVALS` | 2 | Aprobadores distintos para riesgo alto o crítico |
+| `NETWORK_RESPONSE_HIGH_RISK_APPROVALS` | 2 | Aprobadores distintos para riesgo alto o crítico (2 o 3, nunca menos) |
 | `NETWORK_RESPONSE_SIGNING_KEY_FILE` | "" | Claves de firma de órdenes al helper (vacío = nada llega a un equipo) |
 | `NETWORK_ADAPTER_KEY_FILE` | "" | Clave que cifra credenciales de adaptadores |
 | `NETWORK_ADAPTER_ALLOWED_HOSTS` | "" | Allowlist de destinos de adaptadores (vacío = ninguno) |

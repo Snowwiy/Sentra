@@ -126,8 +126,11 @@ if [ "$BUILD_DEB" = "1" ] && command -v dpkg-deb >/dev/null 2>&1; then
   install_lf 0644 "$HERE/sentra-isolation.service" \
     "$DEB/lib/systemd/system/sentra-isolation.service"
   install_lf 0644 "$HERE/isolation.toml.example" "$DEB/opt/sentra-agent/share/isolation.toml.example"
+  # Decision de Jesus (2026-12-03): sentra-netcontrol es opcional. La unidad se deja como
+  # plantilla en share/ y el administrador la copia a /etc/systemd/system solo si la elige
+  # expresamente; el paquete nunca la registra en systemd.
   install_lf 0644 "$HERE/sentra-netcontrol.service" \
-    "$DEB/lib/systemd/system/sentra-netcontrol.service"
+    "$DEB/opt/sentra-agent/share/sentra-netcontrol.service"
   install_lf 0644 "$HERE/netcontrol.toml.example" \
     "$DEB/opt/sentra-agent/share/netcontrol.toml.example"
   install -m 0644 "$STAGE/README.md" "$DEB/usr/share/doc/sentra-agent/README.md"

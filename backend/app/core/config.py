@@ -696,10 +696,10 @@ class Settings(BaseSettings):
     # 7G.2: plazo para despachar un control ya aprobado. Una aprobación vieja no debe aplicar
     # algo cuando el contexto del incidente ya cambió (approved -> expired).
     network_response_approval_ttl_minutes: int = Field(default=60, ge=5, le=1440)
-    # 7G.2: aprobaciones de personas DISTINTAS del solicitante para controles de riesgo alto o
-    # crítico. 2 = aprobación dual. Bajarlo a 1 es una decisión consciente para instalaciones
-    # con un solo administrador y queda en la evidencia de cada control.
-    network_response_high_risk_approvals: int = Field(default=2, ge=1, le=3)
+    # 7G.2: aprobaciones de administradores DISTINTOS del solicitante para controles de riesgo
+    # alto o crítico. Decisión de Jesus (2026-12-03): mínimo 2, no se puede bajar. Una
+    # instalación con un solo administrador solo tiene planes manuales para esos controles.
+    network_response_high_risk_approvals: int = Field(default=2, ge=2, le=3)
     # 7G.3: fichero de claves maestras de firma de las órdenes al helper sentra-netcontrol
     # (formato kid:base64, como SNMP_CREDENTIAL_KEY_FILE). Vacío = ningún control gestionado
     # o dry_run llega a un equipo (fallo cerrado). Crear con: python -m app.cli netcontrol-keygen

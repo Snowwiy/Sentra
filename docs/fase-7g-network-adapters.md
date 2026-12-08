@@ -7,6 +7,12 @@ revertir o al caducar. Sentra nunca crea, modifica ni borra reglas ni alias.
 > Estado: OPNsense **experimental**, probado solo con un servidor TLS local y un adaptador
 > falso. Ningún firewall real ha recibido una petición de Sentra. pfSense y DNS:
 > `unsupported` (sin contrato oficial verificado en 7G; solo plan manual).
+>
+> Decisión de Jesus (2026-12-03): OPNsense queda limitado a laboratorio. Con
+> `ENVIRONMENT=production` el ejecutor no está disponible (`lab_only`), un adaptador no se
+> puede habilitar y lo que estuviera en cola termina `failed` sin llegar al firewall. Se
+> levanta solo tras completar las pruebas de seguridad, conectividad, aplicación,
+> verificación y reversión (`PHYSICAL_QA_PASSED` en `app/netresponse/executors.py`).
 
 ## Interfaz cerrada
 
