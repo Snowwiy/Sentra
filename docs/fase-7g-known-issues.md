@@ -4,10 +4,15 @@
 
 - Nada se ha probado con equipos, firewalls ni navegadores reales: solo dobles de prueba.
 - `NETWORK_RESPONSE_ENABLED=false` por defecto: sin él solo hay planes manuales.
+- Riesgo alto o crítico exige dos administradores distintos del solicitante (no se puede bajar):
+  con un solo administrador solo hay procedimiento manual.
 
 ## Equipo (helper `sentra-netcontrol`)
 
-- Windows: el instalador no registra el servicio; se registra a mano (fase-7g-endpoint-controls.md).
+- Componente opcional (decisión de Jesus): ningún instalador lo registra ni lo activa; en
+  Windows y Linux se registra a mano (fase-7g-endpoint-controls.md).
+- En `ENVIRONMENT=production` no recibe órdenes (`pending_physical_qa`) hasta superar la QA
+  física.
 - macOS: solo plan manual.
 - nftables: dos controles sobre el mismo elemento comparten `timeout`; retirar uno conserva el
   elemento pero no alarga su caducidad.
@@ -20,6 +25,7 @@
   (`applied_unverified`) y una persona lo cierra tras comprobarlo.
 - Si alguien quita la dirección a mano en el firewall, Sentra no lo detecta.
 - pfSense y DNS: `unsupported` (solo plan manual).
+- OPNsense solo de laboratorio: en `ENVIRONMENT=production` no se habilita ni se usa.
 - Un adaptador habilitado por site.
 
 ## SOAR

@@ -571,7 +571,9 @@ def test_build_is_reproducible_and_ships_only_the_agent(tmp_path: Path) -> None:
         assert "./usr/sbin/sentra-agent-setup" in listing
         assert "./lib/systemd/system/sentra-isolation.service" in listing
         assert "./opt/sentra-agent/share/isolation.toml.example" in listing
-        assert "./lib/systemd/system/sentra-netcontrol.service" in listing
+        # El helper es opcional: la unidad va como plantilla y nunca a lib/systemd.
+        assert "./opt/sentra-agent/share/sentra-netcontrol.service" in listing
+        assert "/lib/systemd/system/sentra-netcontrol.service" not in listing
         assert "./opt/sentra-agent/share/netcontrol.toml.example" in listing
 
 

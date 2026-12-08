@@ -87,7 +87,27 @@ def test_required_approvals_policy() -> None:
     assert approvals.required_approvals("high", 2) == 2
     assert approvals.required_approvals("medium", 2) == 1
     assert approvals.required_approvals(None, 2) == 2  # desconocido = crítico
-    assert approvals.required_approvals("high", 1) == 1
+    # Decisión de Jesus (2026-12-03): nunca menos de dos para riesgo alto o crítico, aunque el
+    # valor pedido sea menor.
+    assert approvals.required_approvals("high", 1) == 2
+    assert approvals.required_approvals("critical", 0) == 2
+    assert approvals.required_approvals("high", 3) == 3
+
+
+def test_settings_refuse_fewer_than_two_high_risk_approvals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    # Settings(_env_file=None): sin depender del .env real (DATABASE_URL se fija aquí).
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@127.0.0.1:1/x")
+    monkeypatch.setenv("NETWORK_RESPONSE_HIGH_RISK_APPROVALS", "1")
+    with pytest.raises(ValidationError, match="network_response_high_risk_approvals"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("NETWORK_RESPONSE_HIGH_RISK_APPROVALS", "2")
+    assert Settings(_env_file=None).network_response_high_risk_approvals == 2
 
 
 def test_dual_approval_by_distinct_people(client: TestClient, db: Session, engine: Engine) -> None:
@@ -235,7 +255,7 @@ def test_dispatch_without_executor_implementation_fails_closed(
 ) -> None:
     asset = _managed_asset(client, db)
     case = _case_with(client, asset)
-    _enable(client, network_response_high_risk_approvals=1)
+    _enable(client)
     analyst = _login(client, engine, "analyst", "ana-7g2d")
     created = _ok(
         analyst.post(
@@ -244,8 +264,10 @@ def test_dispatch_without_executor_implementation_fails_closed(
         ),
         201,
     )
-    assert created["required_approvals"] == 1
-    approved = _ok(_approve(client, created))
+    assert created["required_approvals"] == 2
+    first = _ok(_approve(client, created))
+    second_admin = _login(client, engine, "admin", "adm-7g2d")
+    approved = _ok(_approve(second_admin, first))
     assert approved["state"] == "approved"
     monkeypatch.delitem(dispatch._HANDLERS, "endpoint_agent", raising=False)
     _error(

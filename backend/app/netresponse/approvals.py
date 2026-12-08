@@ -28,6 +28,9 @@ from app.models.user import User
 _RISK_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 
 
+MIN_HIGH_RISK_APPROVALS = 2
+
+
 def required_approvals(risk_level: str | None, high_risk_approvals: int) -> int:
     """Aprobaciones de personas distintas del solicitante.
 
@@ -36,7 +39,9 @@ def required_approvals(risk_level: str | None, high_risk_approvals: int) -> int:
     desconocido se trata como crítico: equivocarse pidiendo de más es el fallo seguro.
     """
     if _RISK_RANK.get(risk_level or "", 3) >= _RISK_RANK["high"]:
-        return max(1, high_risk_approvals)
+        # Decisión de Jesus (2026-12-03): nunca menos de dos administradores distintos del
+        # solicitante. Sin ellas solo queda el procedimiento manual; el control no se omite.
+        return max(MIN_HIGH_RISK_APPROVALS, high_risk_approvals)
     return 1
 
 

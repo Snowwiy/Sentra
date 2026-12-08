@@ -30,9 +30,26 @@ firewall) puede ser hostil o estar equivocada.
 - Desactivar un firewall.
 - Aplicar algo sin aprobación y despacho de personas.
 
-## Revisión pendiente de Jesus
+## Decisiones de Jesus (2026-12-03, restricciones de seguridad)
 
-- Valor por defecto de `NETWORK_RESPONSE_HIGH_RISK_APPROVALS` (2) en instalaciones con un
-  solo administrador.
-- Registro automático del servicio `SentraNetControl` en el instalador de Windows (hoy manual).
-- Uso de OPNsense experimental fuera de laboratorio.
+Son restricciones, no ajustes: no se relajan para facilitar pruebas.
+
+1. **`sentra-netcontrol` es opcional.** Ningún instalador lo instala ni lo activa junto al
+   agente: el instalador de Windows no registra `SentraNetControl` y el `.deb` deja la unidad
+   como plantilla en `/opt/sentra-agent/share/sentra-netcontrol.service`, sin registrarla en
+   systemd. Instalarlo exige que un administrador lo elija y lo copie a mano. Además, en
+   `ENVIRONMENT=production` el ejecutor `endpoint_agent` no está disponible
+   (`pending_physical_qa`) hasta superar la QA física.
+2. **Dos administradores distintos del solicitante** para riesgo alto o crítico (también
+   desconocido). `NETWORK_RESPONSE_HIGH_RISK_APPROVALS` admite 2 o 3; 1 se rechaza al
+   arrancar y el código aplica un mínimo de 2 aunque se fuerce. Una instalación con un solo
+   administrador no puede aprobar estos controles: solo tiene el procedimiento manual. El
+   control nunca se omite.
+3. **OPNsense experimental y solo de laboratorio.** En `ENVIRONMENT=production` el ejecutor
+   `perimeter_adapter` no está disponible (`lab_only`), un adaptador no se puede habilitar y un
+   control que quedó en cola no llega al firewall (termina `failed` con `lab_only`). Retirar
+   un bloqueo aplicado en el laboratorio sí se permite: reduce el riesgo.
+
+Levantar 1 o 3 exige cambiar `PHYSICAL_QA_PASSED` en `backend/app/netresponse/executors.py`
+con la QA física completa documentada (seguridad, conectividad, aplicación, verificación y
+reversión) y la aprobación de Jesus. No existe variable de entorno para saltarlo.

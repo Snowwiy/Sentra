@@ -24,6 +24,15 @@ from app.services.asset_lifecycle_service import credential_active
 
 ENDPOINT_CAPABILITY = "netcontrol_apply"
 
+# Decisión de Jesus (2026-12-03): los ejecutores gestionados son de laboratorio hasta superar la
+# QA física (aplicación, verificación y reversión reales). En ENVIRONMENT=production no están
+# disponibles. No hay ajuste para saltárselo a propósito: levantarlo exige cambiar este valor en
+# el código, con la QA documentada, y revisarlo antes de publicar.
+PHYSICAL_QA_PASSED: dict[str, bool] = {
+    "endpoint_agent": False,
+    "perimeter_adapter": False,
+}
+
 
 @dataclass(frozen=True)
 class Availability:
@@ -43,6 +52,25 @@ class Availability:
 
 def _no(executor: str, reason: str, detail: str) -> Availability:
     return Availability(executor, False, reason, detail)
+
+
+def lab_only(settings: Settings, executor: str) -> Availability | None:
+    """No disponible si estamos en producción y el ejecutor no superó la QA física."""
+    if not settings.is_production or PHYSICAL_QA_PASSED.get(executor, False):
+        return None
+    if executor == "endpoint_agent":
+        return _no(
+            executor,
+            "pending_physical_qa",
+            "El helper sentra-netcontrol está limitado a laboratorio hasta superar la QA"
+            " física. En producción solo hay planes manuales.",
+        )
+    return _no(
+        executor,
+        "lab_only",
+        "Los adaptadores perimetrales (OPNsense experimental) están limitados a laboratorio."
+        " En producción solo hay planes manuales.",
+    )
 
 
 def endpoint_availability(settings: Settings, asset: Asset | None) -> Availability:
@@ -102,6 +130,9 @@ def availability(
             "La respuesta de red gestionada está desactivada en el servidor"
             " (NETWORK_RESPONSE_ENABLED=false). Solo hay planes manuales.",
         )
+    blocked = lab_only(settings, executor)
+    if blocked is not None:
+        return blocked
     if executor == "endpoint_agent":
         return endpoint_availability(settings, asset)
     if executor == "perimeter_adapter":
