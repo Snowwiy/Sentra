@@ -131,6 +131,10 @@ del navegador ni en ninguna petición. Los `GET` de agentes requieren sesión
 | POST | `/api/v1/console/enrollment-tokens` | Create a one-time token (the only response with the token) |
 | GET | `/api/v1/console/enrollment-tokens` | Tokens and their state (never the token) |
 | POST | `/api/v1/console/enrollment-tokens/{id}/revoke` | Revoke an unused token (409 if consumed) |
+| GET | `/api/v1/console/enrollment-platforms` | Plataformas y arquitecturas reales para enrolamientos por equipo |
+| POST | `/api/v1/console/enrollment-packages` | Enrolamiento por equipo: devuelve el ZIP individual (única copia del token, 15 min, un uso). Ver docs/agent-enrollment.md |
+| GET | `/api/v1/console/enrollment-packages[/{id}]` | Enrolamientos por equipo y sus eventos de auditoría (nunca el token) |
+| POST | `/api/v1/console/enrollment-packages/{id}/reissue` | Nuevo enrolamiento con el mismo alcance; revoca el pendiente (409 si ya se consumió) |
 | POST | `/api/v1/console/agents/{asset_id}/revoke` | Revoke an agent (keeps its history) |
 | POST | `/api/v1/console/agents/{asset_id}/reinstate` | Lift a revocation (409 if not revoked); re-enrollment required |
 | POST | `/api/v1/console/agents/{asset_id}/recovery-tokens` | Fase 7D.1: recovery authorization (admin; reason, `confirm: true`); the only response with the token |

@@ -15,6 +15,12 @@ os.environ["ADMIN_API_KEY"] = TEST_ADMIN_KEY
 # desarrollo los cambie.
 os.environ["AGENT_ENROLLMENT_KEY_EXPIRES_AT"] = ""
 os.environ["AGENT_RECOVERY_TOKEN_TTL_MINUTES"] = "15"
+# Enrolamiento por equipo: TTL general, URL del servidor para agentes y carpeta de artefactos
+# oficiales fijados (sin artefactos), para que un .env de desarrollo no cambie el contenido
+# de los paquetes. Los tests que necesitan artefactos o una URL configurada los fijan ellos.
+os.environ["ENROLLMENT_TOKEN_TTL_MINUTES"] = "15"
+os.environ["AGENT_SERVER_URL"] = ""
+os.environ["AGENT_ARTIFACTS_DIR"] = ""
 # Fase 7D.2 (H06): cuotas de ingesta con sus valores por defecto, para que un .env de
 # desarrollo con otros límites no cambie los tests. Los tests de cuotas construyen sus ajustes.
 os.environ["AGENT_QUOTA_ENABLED"] = "true"

@@ -2,6 +2,7 @@
 # Install, enroll and start Sentra Agent on Linux (Debian/Ubuntu/Mint, amd64/arm64).
 #
 #   sudo ./install-sentra-agent.sh --server http://SERVER:8000 --token-file ./enrollment.token
+#   sudo ./install-sentra-agent.sh --enrollment-package ./sentra-enrollment-HOST.conf
 #   sudo ./install-sentra-agent.sh --upgrade            # new version, same identity
 #
 # What it does (and nothing else): creates the `sentra-agent` system user, copies the agent
@@ -34,6 +35,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER=""
 TOKEN_FILE=""
 TOKEN_INLINE=""
+ENROLLMENT_PACKAGE=""
 UPGRADE=0
 NO_START=0
 PACKAGE_MODE=""   # "" (tarball), "postinst" or "configure" (the .deb owns the runtime)
@@ -46,11 +48,15 @@ die() { printf 'sentra-agent: ERROR: %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
 Usage: sudo ./install-sentra-agent.sh --server URL (--token-file FILE | --token TOKEN) [options]
+       sudo ./install-sentra-agent.sh --enrollment-package FILE [options]
        sudo ./install-sentra-agent.sh --upgrade [--server URL]
 
   --server URL       Sentra server, e.g. http://192.168.50.201:8000 (https in production)
   --token-file FILE  file with a one-time enrollment token (preferred; deleted once used)
   --token TOKEN      the token itself (discouraged: it stays in your shell history)
+  --enrollment-package FILE
+                     per-host enrollment package generated in the Sentra panel (server URL
+                     and one-time token for this host only; deleted once used)
   --upgrade          replace the runtime, keep configuration and identity, restart
   --no-start         install and enroll, but do not enable/start the service
   --python PATH      python3 interpreter to use (>= 3.12; default: auto-detect)
@@ -66,6 +72,7 @@ parse_args() {
       --server) SERVER="${2:-}"; shift 2 ;;
       --token-file) TOKEN_FILE="${2:-}"; shift 2 ;;
       --token) TOKEN_INLINE="${2:-}"; shift 2 ;;
+      --enrollment-package) ENROLLMENT_PACKAGE="${2:-}"; shift 2 ;;
       --upgrade) UPGRADE=1; shift ;;
       --no-start) NO_START=1; shift ;;
       --python) PYTHON="${2:-}"; shift 2 ;;
@@ -159,7 +166,8 @@ read_token() {
   if [ -n "$TOKEN_INLINE" ] && [ -n "$TOKEN_FILE" ]; then
     die "use --token-file or --token, not both"
   fi
-  if [ -n "$TOKEN_INLINE" ]; then
+  # Con --enrollment-package el token viene del archivo, no de la línea de comandos.
+  if [ -n "$TOKEN_INLINE" ] && [ -z "$ENROLLMENT_PACKAGE" ]; then
     warn "--token puts the token in your shell history; --token-file is preferable"
   fi
   if [ -n "$TOKEN_FILE" ]; then
@@ -173,6 +181,115 @@ read_token() {
       *) die "that is not a Sentra enrollment token (expected sentra_et_...)" ;;
     esac
   fi
+}
+
+# Hostname tal como lo informará el agente (socket.gethostname() en Linux equivale a uname -n).
+# SENTRA_TEST_HOSTNAME solo lo usan los tests, igual que SENTRA_ROOT.
+this_hostname() {
+  if [ -n "${SENTRA_TEST_HOSTNAME:-}" ]; then
+    printf '%s' "$SENTRA_TEST_HOSTNAME"
+  else
+    uname -n
+  fi
+}
+
+# Arquitectura del equipo. SENTRA_TEST_MACHINE solo la usan los tests.
+this_machine() {
+  if [ -n "${SENTRA_TEST_MACHINE:-}" ]; then
+    printf '%s' "$SENTRA_TEST_MACHINE"
+  else
+    uname -m
+  fi
+}
+
+arch_family() {
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    x86_64|x86-64|amd64|x64) printf 'x86_64' ;;
+    arm64|aarch64|arm64e) printf 'arm64' ;;
+    *) printf '' ;;
+  esac
+}
+
+lowercase() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+# Paquete de enrolamiento por equipo (generado en el panel): trae la URL del servidor y un
+# token de un solo uso válido solo para este equipo. Se lee aquí con reglas estrictas, porque
+# el archivo puede haber pasado por muchas manos: solo claves conocidas, formato y versión
+# exactos, plataforma y hostname de este equipo, sin caducar y valores con lista blanca. El
+# servidor vuelve a comprobarlo todo al enrolar; esto solo da un error claro antes de tocar
+# nada. El paquete se borra al enrolar o si ya no puede servir (caducado o rechazado).
+read_enrollment_package() {
+  [ -n "$ENROLLMENT_PACKAGE" ] || return 0
+  if [ -n "$TOKEN_FILE" ] || [ -n "$TOKEN_INLINE" ]; then
+    die "use --enrollment-package or --token-file/--token, not both"
+  fi
+  [ ! -L "$ENROLLMENT_PACKAGE" ] || die "the enrollment package must be a regular file, not a link"
+  [ -f "$ENROLLMENT_PACKAGE" ] || die "enrollment package not found: $ENROLLMENT_PACKAGE"
+  local line key value format="" version="" platform="" arch="" host="" url="" expires="" token=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      ''|'#'*) continue ;;
+    esac
+    key="${line%%=*}"
+    value="${line#*=}"
+    [ "$key" != "$line" ] || die "malformed enrollment package (line without '=')"
+    case "$key" in
+      format) format="$value" ;;
+      version) version="$value" ;;
+      platform) platform="$value" ;;
+      architecture) arch="$value" ;;
+      hostname) host="$value" ;;
+      server_url) url="$value" ;;
+      expires_at) expires="$value" ;;
+      token) token="$value" ;;
+      token_id|site_id) ;;
+      *) die "unknown field in the enrollment package: $key" ;;
+    esac
+  done < "$ENROLLMENT_PACKAGE"
+  if [ "$format" != "sentra-enrollment-package" ] || [ "$version" != "1" ]; then
+    die "not a Sentra enrollment package, or an unsupported version: $ENROLLMENT_PACKAGE"
+  fi
+  [ "$platform" = "linux" ] || die "this enrollment package is for '$platform', not Linux"
+  printf '%s' "$host" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$' \
+    || die "the enrollment package has an invalid hostname"
+  # Arquitectura: se compara por familia (x86_64/amd64/x64 y arm64/aarch64), como el
+  # servidor. Una arquitectura desconocida en el paquete o en el equipo es incompatible.
+  local want have
+  want="$(arch_family "$arch")"
+  have="$(arch_family "$(this_machine)")"
+  [ -n "$want" ] || die "the enrollment package has an invalid architecture: '$arch'"
+  [ "$want" = "$have" ] \
+    || die "this enrollment package is for $arch, but this host is $(this_machine)"
+  local here
+  here="$(this_hostname)"
+  if [ "$(lowercase "$host")" != "$(lowercase "$here")" ]; then
+    die "this enrollment package is for host '$host', but this host is '$here'"
+  fi
+  printf '%s' "$expires" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' \
+    || die "the enrollment package has an invalid expiry"
+  # La hora del servidor manda; esta comprobación solo evita instalar con un paquete muerto.
+  if ! "$PYTHON" -I -c 'import sys, datetime as d
+e = d.datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=d.timezone.utc)
+sys.exit(0 if e > d.datetime.now(d.timezone.utc) else 1)' "$expires"; then
+    rm -f "$ENROLLMENT_PACKAGE"
+    die "the enrollment package expired at $expires (deleted); generate a new one in the Sentra panel"
+  fi
+  case "$token" in
+    sentra_et_*) ;;
+    *) die "the enrollment package does not contain a Sentra enrollment token" ;;
+  esac
+  [ -n "$url" ] || die "the enrollment package has no server_url"
+  if [ -n "$SERVER" ] && [ "${SERVER%/}" != "$url" ]; then
+    die "--server ($SERVER) differs from the server in the enrollment package ($url)"
+  fi
+  # check_server valida la URL con las mismas reglas que --server (https://, o http:// solo
+  # hacia loopback). El panel solo emite https://.
+  SERVER="$url"
+  TOKEN_INLINE="$token"
+  say "enrollment package for $host (expires $expires)"
 }
 
 create_user() {
@@ -307,6 +424,12 @@ enroll() {
   # The agent prints one result line on stdout; its JSON logs are in $LOG_DIR/agent.log.
   # Whatever happened, no copy of the one-time token stays on disk.
   rm -f "$ENROLL_COPY"
+  # Un paquete enrolado o rechazado (caducado, usado, revocado o su emisor ya no autorizado)
+  # no vuelve a servir: se borra. Si el servidor no responde se conserva para reintentar.
+  if [ -n "$ENROLLMENT_PACKAGE" ] && { [ "$status" = 0 ] || [ "$status" = 4 ]; }; then
+    rm -f "$ENROLLMENT_PACKAGE"
+    say "enrollment package deleted: $ENROLLMENT_PACKAGE"
+  fi
   case "$status" in
     0)
       say "${output##*$'\n'}"
@@ -361,6 +484,7 @@ main() {
     say "installed; enroll with: sudo sentra-agent-setup --server URL --token-file FILE"
     return 0
   fi
+  read_enrollment_package
   check_server
   check_existing_config
   read_token

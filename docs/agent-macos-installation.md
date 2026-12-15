@@ -75,6 +75,12 @@ explica la causa según el código del agente al enrolar (`python -m sentra_agen
 3 sin enrolar y sin token, 4 token rechazado, 5 servidor inalcanzable, 6 Keychain no
 disponible (no se enrola nada y el token no se gasta).
 
+> Enrolamiento por equipo: en lugar del token y del servidor, el panel (Agentes -> Enrolamientos
+> por equipo) genera un ZIP individual con un `.conf` para un equipo, una plataforma y una
+> arquitectura concretos, válido 15 minutos desde que se genera y de un solo uso. Se pasa con
+> `--enrollment-package FICHERO`; el instalador lo valida antes de tocar nada y lo borra al enrolar.
+> Ver docs/agent-enrollment.md.
+
 ## Python del daemon (decisión de seguridad)
 
 El daemon corre como root, así que **cualquiera que pueda modificar el intérprete o su

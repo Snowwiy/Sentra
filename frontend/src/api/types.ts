@@ -1336,6 +1336,16 @@ export interface EnrollmentToken {
   /** Fase 5F: site en el que quedará el agente; null = site por defecto. */
   site_id: string | null;
   site_name: string | null;
+  /** "token" o "package" (enrolamiento individualizado por equipo). */
+  kind: "token" | "package";
+  /** Usuario del panel que lo emitió (null en tokens creados fuera del panel). */
+  created_by: string | null;
+  /** Solo en enrolamientos por equipo: arquitectura, nombre, etiqueta, servidor y linaje. */
+  expected_architecture: string | null;
+  display_name: string | null;
+  label: string | null;
+  server_url: string | null;
+  reissued_from: string | null;
 }
 
 /** Only the create response carries `token`, once. Keep it in memory only. */
@@ -1355,6 +1365,56 @@ export interface EnrollmentTokenRequest {
   note?: string;
   /** Fase 5F: sin valor, el agente queda en el site por defecto. */
   site_id?: string;
+}
+
+export type EnrollmentPlatform = "windows" | "linux" | "macos";
+export type EnrollmentArchitecture = "x64" | "amd64" | "arm64" | "x86_64";
+
+/**
+ * Enrolamiento individualizado para UN equipo. La vigencia es fija (15 minutos desde la
+ * emisión) y no se puede elegir; el servidor rechaza cualquier campo de caducidad.
+ */
+export interface EnrollmentPackageRequest {
+  display_name: string;
+  platform: EnrollmentPlatform;
+  architecture: EnrollmentArchitecture;
+  hostname: string;
+  /** Sin valor: AGENT_SERVER_URL del servidor (obligatorio en producción). */
+  server_url?: string;
+  site_id?: string;
+  label?: string;
+  note?: string;
+}
+
+export interface EnrollmentEvent {
+  created_at: IsoDateTime;
+  action: string;
+  result: string;
+  actor: string;
+  reason: string | null;
+}
+
+export interface EnrollmentPackageDetail extends EnrollmentToken {
+  events: EnrollmentEvent[];
+  asset_hostname: string | null;
+}
+
+export interface PlatformTarget {
+  platform: EnrollmentPlatform;
+  architecture: string;
+  supported: boolean;
+  verified: boolean;
+  formats: string[];
+  note: string;
+  installer_available: boolean;
+  installer_version: string | null;
+}
+
+export interface EnrollmentPlatforms {
+  ttl_minutes: number;
+  targets: PlatformTarget[];
+  server_url: string | null;
+  server_url_locked: boolean;
 }
 
 export interface ConsoleInfo {

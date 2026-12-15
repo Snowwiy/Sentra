@@ -64,7 +64,11 @@ export function TokensPanel({
                   <td>
                     <TokenStateBadge state={token.state} />
                   </td>
-                  <td className="muted">{ORIGIN_LABELS[token.created_via] ?? token.created_via}</td>
+                  <td className="muted">
+                    {ORIGIN_LABELS[token.created_via] ?? token.created_via}
+                    {token.kind === "package" && " · paquete"}
+                    {token.created_by && <span className="small"> · {token.created_by}</span>}
+                  </td>
                   <td>
                     {token.last_asset_id ? (
                       <Link to={`/assets/${token.last_asset_id}`}>Ver activo</Link>

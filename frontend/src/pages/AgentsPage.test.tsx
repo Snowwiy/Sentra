@@ -77,6 +77,13 @@ function tokenRow(overrides: Partial<EnrollmentToken> = {}): EnrollmentToken {
     last_asset_id: null,
     site_id: null,
     site_name: null,
+    kind: "token",
+    created_by: null,
+    expected_architecture: null,
+    display_name: null,
+    label: null,
+    server_url: null,
+    reissued_from: null,
     ...overrides,
   };
 }
@@ -102,6 +109,10 @@ beforeEach(() => {
       },
     }),
     "GET /console/enrollment-tokens": () => ({ body: { items: [] } }),
+    "GET /console/enrollment-packages": () => ({ body: { items: [] } }),
+    "GET /console/enrollment-platforms": () => ({
+      body: { ttl_minutes: 15, targets: [], server_url: null, server_url_locked: false },
+    }),
   };
   vi.stubGlobal(
     "fetch",

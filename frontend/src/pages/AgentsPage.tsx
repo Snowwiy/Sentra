@@ -12,6 +12,7 @@ import {
   agentState,
   type AgentState,
 } from "../components/agents/AgentBadges";
+import { EnrollmentsPanel } from "../components/agents/EnrollmentsPanel";
 import { TokensPanel } from "../components/agents/TokensPanel";
 import { DuplicatePairsPanel } from "../components/asset/LifecyclePanel";
 import { SearchInput, SortHeader, Toolbar } from "../components/ListControls";
@@ -281,6 +282,11 @@ export function AgentsPage() {
       </section>
 
       <DuplicatePairsPanel />
+
+      {/* Enrolamiento individualizado por equipo: solo con enrollment:manage (el backend lo exige). */}
+      {consoleState.allowed && consoleState.available && consoleState.info && (
+        <EnrollmentsPanel info={consoleState.info} onChanged={changed} />
+      )}
 
       {/* Los tokens de instalación son credenciales: solo los ve quien puede gestionarlos. */}
       {consoleState.allowed && (

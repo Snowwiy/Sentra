@@ -23,6 +23,12 @@ Linux machine, readable only by you:
 umask 077; nano enrollment.token     # or copy the file over; one line, the token only
 ```
 
+> Enrolamiento por equipo: en lugar del token y del servidor, el panel (Agentes -> Enrolamientos
+> por equipo) genera un ZIP individual con un `.conf` para un equipo, una plataforma y una
+> arquitectura concretos, válido 15 minutos desde que se genera y de un solo uso. Se pasa con
+> `--enrollment-package FILE`; el instalador lo valida antes de tocar nada y lo borra al enrolar.
+> Ver docs/agent-enrollment.md.
+
 ## 2. Install (one command)
 
 From the tarball (`sentra-agent-<version>-linux-x86_64.tar.gz`):

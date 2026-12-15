@@ -146,6 +146,9 @@ import type {
   EnrollmentTokenCreated,
   EnrollmentTokenList,
   EnrollmentTokenRequest,
+  EnrollmentPackageDetail,
+  EnrollmentPackageRequest,
+  EnrollmentPlatforms,
   EventList,
   Exposure,
   Readiness,
@@ -523,6 +526,26 @@ export const consoleApi = {
     apiGet<EnrollmentTokenList>("/console/enrollment-tokens", { signal }),
   createEnrollmentToken: (request: EnrollmentTokenRequest) =>
     apiPost<EnrollmentTokenCreated>("/console/enrollment-tokens", request),
+  /**
+   * Enrolamiento individualizado: la respuesta ES el ZIP (única copia del token temporal). Se
+   * entrega como bytes para guardarlo con un enlace temporal; nunca se interpreta, no se
+   * muestra ni se guarda en el estado de React, localStorage o sessionStorage.
+   */
+  createEnrollmentPackage: (request: EnrollmentPackageRequest) =>
+    apiDownload("/console/enrollment-packages", { method: "POST", body: request }),
+  reissueEnrollmentPackage: (enrollmentId: string) =>
+    apiDownload(`/console/enrollment-packages/${encodeURIComponent(enrollmentId)}/reissue`, {
+      method: "POST",
+      body: {},
+    }),
+  listEnrollmentPackages: (signal?: AbortSignal) =>
+    apiGet<EnrollmentTokenList>("/console/enrollment-packages", { signal }),
+  getEnrollmentPackage: (enrollmentId: string, signal?: AbortSignal) =>
+    apiGet<EnrollmentPackageDetail>(`/console/enrollment-packages/${encodeURIComponent(enrollmentId)}`, {
+      signal,
+    }),
+  enrollmentPlatforms: (signal?: AbortSignal) =>
+    apiGet<EnrollmentPlatforms>("/console/enrollment-platforms", { signal }),
   revokeEnrollmentToken: (tokenId: string) =>
     apiPost<EnrollmentToken>(`/console/enrollment-tokens/${encodeURIComponent(tokenId)}/revoke`),
   revokeAgent: (assetId: string) =>

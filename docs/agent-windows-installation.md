@@ -77,6 +77,12 @@ agente ni las rutas.
    **Online / Managed** con CPU, RAM y disco; el detalle del agente muestra
    **Método de instalación: Servicio Windows**.
 
+> Enrolamiento por equipo: en lugar del token y del servidor, el panel (Agentes -> Enrolamientos
+> por equipo) genera un ZIP individual con un `.conf` para un equipo, una plataforma y una
+> arquitectura concretos, válido 15 minutos desde que se genera y de un solo uso. Se pasa con
+> `-EnrollmentPackage ARCHIVO`; el instalador lo valida antes de tocar nada y lo borra al enrolar.
+> Ver docs/agent-enrollment.md.
+
 ## Qué hace el instalador
 
 1. Comprueba administrador, Windows compatible de 64 bits y la integridad del paquete

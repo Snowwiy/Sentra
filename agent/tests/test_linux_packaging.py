@@ -757,3 +757,168 @@ def test_package_upgrade_with_http_config_is_cancelled_before_replacing_the_agen
     assert (result.returncode == 0) is allowed, result.stderr
     if not allowed:
         assert "https" in result.stderr
+
+
+# --- Paquete de enrolamiento por equipo -----------------------------------------------------
+
+PACKAGE_HOST = "srv-pkg-01"
+
+
+def _enrollment_package(
+    tmp_path: Path,
+    url: str,
+    *,
+    platform_name: str = "linux",
+    hostname: str = PACKAGE_HOST,
+    architecture: str = "amd64",
+    expires: str = "2999-01-01T00:00:00Z",
+    extra: str = "",
+    crlf: bool = False,
+) -> Path:
+    """Paquete con el mismo formato que genera el servidor (render_package)."""
+    lines = [
+        "# Paquete de enrolamiento de Sentra: un solo uso y solo para el equipo indicado.",
+        "format=sentra-enrollment-package",
+        "version=1",
+        "token_id=00000000-0000-0000-0000-000000000001",
+        f"platform={platform_name}",
+        f"architecture={architecture}",
+        f"hostname={hostname}",
+        f"server_url={url}",
+        "site_id=",
+        f"expires_at={expires}",
+        f"token={TOKEN}",
+    ]
+    if extra:
+        lines.append(extra)
+    path = tmp_path / f"sentra-enrollment-{hostname}.conf"
+    path.write_text(("\r\n" if crlf else "\n").join(lines) + "\n", newline="")
+    path.chmod(0o600)
+    return path
+
+
+def _install_with_package(host: Host, package: Path, *args: str) -> Any:
+    os.environ["SENTRA_TEST_HOSTNAME"] = PACKAGE_HOST.upper()  # el hostname no distingue caso
+    # Arquitectura fija: los tests no dependen de la máquina que los ejecuta.
+    machine_was_set = "SENTRA_TEST_MACHINE" in os.environ
+    os.environ.setdefault("SENTRA_TEST_MACHINE", "x86_64")
+    try:
+        return host.install("--enrollment-package", str(package), *args)
+    finally:
+        os.environ.pop("SENTRA_TEST_HOSTNAME", None)
+        if not machine_was_set:
+            os.environ.pop("SENTRA_TEST_MACHINE", None)
+
+
+@pytest.mark.parametrize("crlf", [False, True])
+def test_enrollment_package_installs_enrolls_and_is_deleted(
+    host: Host, fake_api: tuple[str, FakeApiState], tmp_path: Path, crlf: bool
+) -> None:
+    url, state = fake_api
+    state.enrollment_tokens.add(TOKEN)
+    package = _enrollment_package(tmp_path, url, crlf=crlf)
+
+    result = _install_with_package(host, package)
+
+    assert result.returncode == 0, result.stderr
+    assert "enrolled: agent_id=" in result.stdout
+    assert "shell history" not in result.stderr  # el token no pasó por la línea de comandos
+    assert not package.exists()  # el paquete no sobrevive a su uso
+    assert TOKEN not in host.all_text() and TOKEN not in result.stdout + result.stderr
+    assert [h.get("X-Enrollment-Token") for h in state.headers] == [TOKEN]
+    assert f'api_url = "{url}"' in host.path("etc/sentra-agent/agent.toml").read_text()
+
+
+def test_rejected_enrollment_package_is_deleted(
+    host: Host, fake_api: tuple[str, FakeApiState], tmp_path: Path
+) -> None:
+    url, _ = fake_api  # el servidor no reconoce el token (caducado, usado o revocado)
+    package = _enrollment_package(tmp_path, url)
+
+    result = _install_with_package(host, package)
+
+    assert result.returncode != 0 and "refused the enrollment token" in result.stderr
+    assert not package.exists()
+    assert not any("restart" in c for c in host.calls())
+
+
+def test_unreachable_server_keeps_the_enrollment_package(host: Host, tmp_path: Path) -> None:
+    package = _enrollment_package(tmp_path, "http://127.0.0.1:9")
+
+    result = _install_with_package(host, package)
+
+    assert result.returncode != 0 and "cannot reach the server" in result.stderr
+    assert package.exists()  # se puede reintentar con el mismo paquete
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"platform_name": "windows"}, "not Linux"),
+        ({"hostname": "otro-equipo"}, "is for host 'otro-equipo'"),
+        ({"expires": "2001-01-01T00:00:00Z"}, "expired"),
+        ({"expires": "mañana"}, "invalid expiry"),
+        ({"extra": "api_key=x"}, "unknown field"),
+        ({"extra": "sin-igual"}, "malformed"),
+        ({"hostname": "a b"}, "invalid hostname"),
+        ({"architecture": "arm64"}, "is for arm64, but this host is x86_64"),
+        ({"architecture": "mips"}, "invalid architecture"),
+        ({"architecture": "amd64;reboot"}, "invalid architecture"),
+    ],
+)
+def test_invalid_enrollment_package_is_refused_before_anything_changes(
+    host: Host, tmp_path: Path, kwargs: dict[str, Any], message: str
+) -> None:
+    package = _enrollment_package(tmp_path, "https://sentra.example.local", **kwargs)
+
+    result = _install_with_package(host, package)
+
+    assert result.returncode != 0
+    assert message in result.stderr, result.stderr
+    assert TOKEN not in result.stdout + result.stderr
+    assert not host.path("etc/sentra-agent/agent.toml").exists()
+    # Solo el paquete caducado se borra: los demás pueden ser de otro equipo o legítimos.
+    assert package.exists() == (kwargs.get("expires") != "2001-01-01T00:00:00Z")
+
+
+@pytest.mark.parametrize(
+    ("url", "args", "message"),
+    [
+        ("http://10.0.0.5:8000", [], "outside loopback"),
+        ("https://x;reboot", [], "not a valid URL"),
+        ("https://sentra.example.local", ["--server", "https://otro"], "differs from"),
+        ("https://sentra.example.local", ["--token", TOKEN], "not both"),
+    ],
+)
+def test_enrollment_package_server_rules(
+    host: Host, tmp_path: Path, url: str, args: list[str], message: str
+) -> None:
+    package = _enrollment_package(tmp_path, url)
+
+    result = _install_with_package(host, package, *args)
+
+    assert result.returncode != 0 and message in result.stderr, result.stderr
+    assert not host.path("etc/sentra-agent/agent.toml").exists()
+
+
+def test_enrollment_package_must_not_be_a_link(host: Host, tmp_path: Path) -> None:
+    real = _enrollment_package(tmp_path, "https://sentra.example.local")
+    link = tmp_path / "link.conf"
+    link.symlink_to(real)
+
+    result = _install_with_package(host, link)
+
+    assert result.returncode != 0 and "not a link" in result.stderr
+
+
+def test_enrollment_package_matches_the_arm64_family(host: Host, tmp_path: Path) -> None:
+    # Un paquete arm64 vale en un equipo que informa aarch64 (misma familia que el servidor);
+    # con un servidor inalcanzable la instalación se detiene después de validar el paquete.
+    package = _enrollment_package(tmp_path, "https://127.0.0.1:9", architecture="arm64")
+    os.environ["SENTRA_TEST_MACHINE"] = "aarch64"
+    try:
+        result = _install_with_package(host, package)
+    finally:
+        os.environ.pop("SENTRA_TEST_MACHINE", None)
+    assert "is for arm64" not in result.stderr, result.stderr
+    assert "invalid architecture" not in result.stderr

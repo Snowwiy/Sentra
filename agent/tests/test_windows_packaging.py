@@ -23,6 +23,8 @@ from typing import Any
 
 import pytest
 
+from tests import powershell_io
+
 AGENT_DIR = Path(__file__).resolve().parents[1]
 WINDOWS = AGENT_DIR / "packaging" / "windows"
 INSTALLER = WINDOWS / "install-sentra-agent.ps1"
@@ -622,73 +624,189 @@ def test_scripts_parse_without_errors(path: Path) -> None:
         "if ($errors) { $errors | ForEach-Object { $_.ToString() }; exit 1 }"
     )
     result = pwsh(command)
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, result.diagnostics()
 
 
 # --- Scripts PowerShell: funciones con pwsh ---------------------------------------------------
 
 
-def pwsh(command: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def pwsh(
+    command: str, cwd: Path | None = None, timeout: float = powershell_io.DEFAULT_TIMEOUT
+) -> powershell_io.CapturedRun:
+    # Fix1: bytes en lugar de text=True (ver tests/powershell_io.py). stdout nunca es None:
+    # capture() lo garantiza o lanza PowerShellRunError con el diagnóstico.
     assert POWERSHELL is not None
-    return subprocess.run(  # noqa: S603  (PowerShell local, script del test)
-        # Bypass solo para este proceso de prueba (en Windows la directiva por defecto impide
-        # cargar el script con "."); no cambia la directiva del equipo.
-        [
-            POWERSHELL,
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            command,
-        ],
-        capture_output=True,
-        text=True,
-        cwd=cwd,
-        check=False,
-        timeout=120,
+    return powershell_io.capture(
+        powershell_io.powershell_argv(POWERSHELL, command), cwd=cwd, timeout=timeout
     )
 
 
-def call_installer(body: str, cwd: Path) -> Any:
+def call_installer(body: str, cwd: Path, timeout: float = powershell_io.DEFAULT_TIMEOUT) -> Any:
     # Cargar el script con "." define sus funciones sin ejecutar la instalación.
-    command = f". '{INSTALLER}'\n{body}"
-    result = pwsh(command, cwd)
-    assert result.returncode == 0, result.stdout + result.stderr
-    return json.loads(result.stdout.strip().splitlines()[-1])
+    command = powershell_io.result_script(f". '{INSTALLER}'\n{body}")
+    return powershell_io.parse_result(pwsh(command, cwd, timeout))
 
 
-def make_package(tmp_path: Path) -> Path:
-    package = tmp_path / "pkg"
+def make_package(tmp_path: Path, name: str = "pkg", module: str = "a.py") -> Path:
+    package = tmp_path / name
     (package / "payload" / "lib").mkdir(parents=True)
-    (package / "payload" / "lib" / "a.py").write_text("print('a')\n")
-    (package / "VERSION").write_text("version=0.2.0\n")
+    # UTF-8 explícito: en Windows con Python < 3.15 write_text usaría la página ANSI y un
+    # nombre o contenido no ASCII no coincidiría con lo que lee el instalador.
+    (package / "payload" / "lib" / module).write_text("print('a')\n", encoding="utf-8")
+    (package / "VERSION").write_text("version=0.2.0\n", encoding="utf-8")
     lines = [
         f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(package).as_posix()}"
         for p in sorted(package.rglob("*"))
         if p.is_file()
     ]
-    (package / "MANIFEST.sha256").write_text("\n".join(lines) + "\n")
+    (package / "MANIFEST.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return package
+
+
+INTEGRITY_CHECK = (
+    "try {{ $n = Test-PackageIntegrity '{0}'; ConvertTo-Json -Compress @{{ok=$true; n=$n}} }}"
+    " catch {{ ConvertTo-Json -Compress @{{ok=$false; error=$_.Exception.Message}} }}"
+)
+
+
+def check_integrity(package: Path, cwd: Path) -> dict[str, Any]:
+    return powershell_io.integrity_verdict(call_installer(INTEGRITY_CHECK.format(package), cwd))
+
+
+def rewrite_manifest(package: Path, *entries: str) -> None:
+    (package / "MANIFEST.sha256").write_text(
+        "".join(f"{entry}\n" for entry in entries), encoding="utf-8"
+    )
+
+
+def manifest_line(package: Path, relative: str) -> str:
+    digest = hashlib.sha256((package / relative).read_bytes()).hexdigest()
+    return f"{digest}  {relative}"
 
 
 @needs_powershell
 def test_package_integrity_detects_tampering_and_path_tricks(tmp_path: Path) -> None:
     package = make_package(tmp_path)
-    check = (
-        "try {{ $n = Test-PackageIntegrity '{0}'; ConvertTo-Json -Compress @{{ok=$true; n=$n}} }}"
-        " catch {{ ConvertTo-Json -Compress @{{ok=$false; error=$_.Exception.Message}} }}"
-    )
-    assert call_installer(check.format(package), tmp_path) == {"ok": True, "n": 2}
+    assert check_integrity(package, tmp_path) == {"ok": True, "n": 2}
 
     (package / "payload" / "lib" / "a.py").write_text("print('evil')\n")
-    tampered = call_installer(check.format(package), tmp_path)
+    tampered = check_integrity(package, tmp_path)
     assert tampered["ok"] is False and "no coincide" in tampered["error"]
+    # Fix1: el rechazo es por contenido. El mensaje completo, con su "ñ", llega intacto: si la
+    # codificación fallara, call_installer lanzaría PowerShellRunError y no habría veredicto.
+    assert tampered["error"] == (
+        "el archivo payload/lib/a.py no coincide con MANIFEST.sha256 (paquete dañado o modificado)"
+    )
 
     manifest = package / "MANIFEST.sha256"
     manifest.write_text(f"{'0' * 64}  ../outside.txt\n")
-    escaped = call_installer(check.format(package), tmp_path)
+    escaped = check_integrity(package, tmp_path)
     assert escaped["ok"] is False and "../outside.txt" in escaped["error"]
+
+
+@needs_powershell
+def test_package_integrity_rejects_a_wrong_sha256(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    rewrite_manifest(package, f"{'0' * 64}  payload/lib/a.py", manifest_line(package, "VERSION"))
+    result = check_integrity(package, tmp_path)
+    assert result["ok"] is False and "payload/lib/a.py no coincide" in result["error"]
+
+
+@needs_powershell
+def test_package_integrity_rejects_a_missing_file(tmp_path: Path) -> None:
+    package = make_package(tmp_path)
+    rewrite_manifest(package, manifest_line(package, "VERSION"), f"{'1' * 64}  payload/lib/b.py")
+    result = check_integrity(package, tmp_path)
+    assert result == {"ok": False, "error": "falta el archivo del paquete: payload/lib/b.py"}
+
+
+@needs_powershell
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "../outside.txt",
+        "payload/../../outside.txt",
+        "..\\outside.txt",  # separador de Windows: Join-Path lo resolvería fuera del paquete
+        "payload\\..\\..\\outside.txt",
+        "/etc/passwd",
+        "//server/share/file.txt",
+        "C:/Windows/win.ini",
+        "C:\\Windows\\win.ini",
+        "payload/lib/a.py:stream",  # flujo alternativo NTFS
+    ],
+)
+def test_package_integrity_rejects_traversal_and_absolute_paths(
+    tmp_path: Path, relative: str
+) -> None:
+    package = make_package(tmp_path)
+    (tmp_path / "outside.txt").write_text("fuera\n", encoding="utf-8")
+    digest = hashlib.sha256(b"fuera\n").hexdigest()
+    rewrite_manifest(package, manifest_line(package, "VERSION"), f"{digest}  {relative}")
+    result = check_integrity(package, tmp_path)
+    assert result == {"ok": False, "error": f"ruta no válida en MANIFEST.sha256: {relative}"}
+
+
+@needs_powershell
+def test_package_integrity_accepts_spaces_and_unicode_paths(tmp_path: Path) -> None:
+    package = make_package(tmp_path, name="paquete con espacios ñandú €", module="módulo ñ.py")
+    assert check_integrity(package, tmp_path) == {"ok": True, "n": 2}
+    (package / "payload" / "lib" / "módulo ñ.py").write_text("print('mal')\n", encoding="utf-8")
+    result = check_integrity(package, tmp_path)
+    assert result["ok"] is False
+    assert "payload/lib/módulo ñ.py no coincide" in result["error"]
+
+
+@needs_powershell
+@pytest.mark.parametrize(
+    ("prepare", "expected"),
+    [
+        ("missing", "falta MANIFEST.sha256: el paquete está incompleto"),
+        ("empty", "MANIFEST.sha256 está vacío"),
+        ("garbage", "línea no válida en MANIFEST.sha256: año ñandú"),
+    ],
+)
+def test_package_integrity_errors_keep_accents(tmp_path: Path, prepare: str, expected: str) -> None:
+    package = make_package(tmp_path)
+    manifest = package / "MANIFEST.sha256"
+    if prepare == "missing":
+        manifest.unlink()
+    elif prepare == "empty":
+        manifest.write_text("\n", encoding="utf-8")
+    else:
+        rewrite_manifest(package, "año ñandú")
+    assert check_integrity(package, tmp_path) == {"ok": False, "error": expected}
+
+
+@needs_powershell
+def test_powershell_json_round_trips_non_ascii_text(tmp_path: Path) -> None:
+    text = "ñandú, acción, Ñ, ü, €, 中文, \U00020000"
+    body = (
+        "$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("
+        f"'{base64.b64encode(text.encode()).decode()}'))\n"
+        "ConvertTo-Json -Compress @{ text = $s }"
+    )
+    assert call_installer(body, tmp_path) == {"text": text}
+
+
+@needs_powershell
+def test_powershell_execution_errors_are_not_verdicts(tmp_path: Path) -> None:
+    # Un fallo real del proceso (excepción no capturada, código de salida 1) nunca se
+    # interpreta como "paquete rechazado".
+    with pytest.raises(powershell_io.PowerShellRunError, match="PowerShell failed"):
+        call_installer("throw 'fallo de ejecución: ñandú'", tmp_path)
+
+
+@needs_powershell
+def test_powershell_without_output_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(powershell_io.PowerShellRunError, match="PowerShell failed") as caught:
+        call_installer("$null", tmp_path)
+    assert powershell_io.NO_RESULT_MARKER in str(caught.value)
+
+
+@needs_powershell
+def test_powershell_timeout_is_reported(tmp_path: Path) -> None:
+    with pytest.raises(powershell_io.PowerShellRunError, match="did not finish"):
+        call_installer("Start-Sleep -Seconds 60", tmp_path, timeout=5)
 
 
 @needs_powershell

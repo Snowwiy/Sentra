@@ -28,6 +28,7 @@ from app.services.background import (
     PeriodicJob,
     discovery_job,
     purge_old_data,
+    record_enrollment_expirations,
     run_asset_cleanup,
     run_detection_engine,
     run_ndr_engine,
@@ -83,6 +84,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 "offline-sweeper", settings.offline_sweep_interval_seconds, sweep_offline_assets
             )
         )
+        # Enrolamiento por equipo: registro de caducidad de paquetes sin usar (cada minuto).
+        jobs.append(PeriodicJob("enrollment-expiry", 60, record_enrollment_expirations))
         # Fase 4H: evaluación de señales del motor de detección, fuera de las peticiones.
         if settings.detection_enabled:
             jobs.append(
