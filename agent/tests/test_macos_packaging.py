@@ -115,6 +115,8 @@ class Mac:
         )
 
     def install(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        # Arquitectura fija para el paquete de enrolamiento: CI corre en ARM64 e Intel.
+        env.setdefault("SENTRA_TEST_MACHINE", "arm64")
         return self.run(
             "install-sentra-agent.sh",
             "--python", sys.executable, "--credential-store", "file", *args, **env,
@@ -390,3 +392,100 @@ def test_scripts_are_bash_3_2_compatible() -> None:
         subprocess.run([BASH, "-n", str(script)], check=True)  # noqa: S603
     for script in (PACKAGING / "scripts").iterdir():
         subprocess.run([BASH, "-n", str(script)], check=True)  # noqa: S603
+
+
+# --- Paquete de enrolamiento por equipo -----------------------------------------------------
+
+
+def _enrollment_package(
+    tmp: Path,
+    url: str,
+    platform_name: str = "macos",
+    expires: str = "2999-01-01T00:00:00Z",
+    architecture: str = "arm64",
+) -> Path:
+    path = tmp / "sentra-enrollment-mac-ana.conf"
+    path.write_text(
+        "format=sentra-enrollment-package\nversion=1\n"
+        "token_id=00000000-0000-0000-0000-000000000001\n"
+        f"platform={platform_name}\narchitecture={architecture}\nhostname=mac-ana\n"
+        f"server_url={url}\nsite_id=\n"
+        f"expires_at={expires}\ntoken={TOKEN}\n"
+    )
+    path.chmod(0o600)
+    return path
+
+
+def test_enrollment_package_installs_and_is_deleted(
+    mac: Mac, tmp_path: Path, fake_api: tuple[str, FakeApiState]
+) -> None:
+    url, state = fake_api
+    state.enrollment_tokens.add(TOKEN)
+    package = _enrollment_package(tmp_path, url)
+
+    result = mac.install("--enrollment-package", str(package), SENTRA_TEST_HOSTNAME="MAC-ANA")
+
+    assert result.returncode == 0, result.stderr
+    assert "enrolled: agent_id=" in result.stdout
+    assert not package.exists()
+    assert f'api_url = "{url}"' in mac.path(f"{PREFIX}/agent.toml").read_text()
+    for file in mac.root.rglob("*"):
+        if file.is_file() and "/lib/" not in str(file):
+            assert TOKEN not in file.read_text(errors="replace"), file
+    assert TOKEN not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("platform_name", "hostname", "expires", "message"),
+    [
+        ("linux", "mac-ana", "2999-01-01T00:00:00Z", "not macOS"),
+        ("macos", "otro-mac", "2999-01-01T00:00:00Z", "is for host 'mac-ana'"),
+        ("macos", "mac-ana", "2001-01-01T00:00:00Z", "expired"),
+    ],
+)
+def test_invalid_enrollment_package_is_refused(
+    mac: Mac, tmp_path: Path, platform_name: str, hostname: str, expires: str, message: str
+) -> None:
+    package = _enrollment_package(tmp_path, "https://sentra.example.local", platform_name, expires)
+
+    result = mac.install("--enrollment-package", str(package), SENTRA_TEST_HOSTNAME=hostname)
+
+    assert result.returncode != 0 and message in result.stderr, result.stderr
+    assert not mac.path(f"{PREFIX}/agent.toml").exists()
+
+
+@pytest.mark.parametrize(
+    ("package_arch", "machine", "message"),
+    [
+        ("arm64", "x86_64", "is for arm64, but this host is x86_64"),
+        ("x86_64", "arm64", "is for x86_64, but this host is arm64"),
+        ("ppc", "arm64", "invalid architecture"),
+    ],
+)
+def test_enrollment_package_for_another_mac_architecture_is_refused(
+    mac: Mac, tmp_path: Path, package_arch: str, machine: str, message: str
+) -> None:
+    package = _enrollment_package(
+        tmp_path, "https://sentra.example.local", architecture=package_arch
+    )
+    result = mac.install(
+        "--enrollment-package",
+        str(package),
+        SENTRA_TEST_HOSTNAME="mac-ana",
+        SENTRA_TEST_MACHINE=machine,
+    )
+    assert result.returncode != 0 and message in result.stderr, result.stderr
+    assert TOKEN not in result.stdout + result.stderr
+    assert not mac.path(f"{PREFIX}/agent.toml").exists() and package.exists()
+
+
+def test_rejected_enrollment_package_is_deleted(
+    mac: Mac, tmp_path: Path, fake_api: tuple[str, FakeApiState]
+) -> None:
+    url, _ = fake_api
+    package = _enrollment_package(tmp_path, url)
+
+    result = mac.install("--enrollment-package", str(package), SENTRA_TEST_HOSTNAME="mac-ana")
+
+    assert result.returncode == 1 and "refused the enrollment token" in result.stderr
+    assert not package.exists()

@@ -261,6 +261,14 @@ class Settings(BaseSettings):
         default=None, pattern=r"^https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~/-]*)?$"
     )
 
+    # Paquetes de enrolamiento por equipo: carpeta LOCAL con los artefactos oficiales del
+    # agente tal como los deja el build (sentra-agent-<versión>-<plataforma>-<arch>.* y su
+    # .sha256). Si está vacía o sin definir, el paquete lleva solo la configuración, el
+    # manifiesto y las instrucciones, y el instalador se obtiene del canal de distribución.
+    # Es una ruta del servidor fijada por el operador, nunca una URL: el servidor no descarga
+    # binarios de ninguna parte (sin SSRF ni binarios de origen arbitrario).
+    agent_artifacts_dir: str | None = None
+
     # An asset is reported offline when it has not been seen for this many seconds.
     heartbeat_timeout_seconds: int = Field(default=90, gt=0)
 
@@ -1023,6 +1031,7 @@ class Settings(BaseSettings):
         "report_output_dir",
         "snmp_credential_key_file",
         "nvd_api_key_file",
+        "agent_artifacts_dir",
         mode="before",
     )
     @classmethod
@@ -1069,6 +1078,15 @@ class Settings(BaseSettings):
         # podría acabar dentro del repositorio o del webroot sin que nadie lo note.
         if value is not None and ("\x00" in value or not os.path.isabs(value)):
             raise ValueError("REPORT_OUTPUT_DIR must be an absolute path")
+        return value
+
+    @field_validator("agent_artifacts_dir")
+    @classmethod
+    def _check_agent_artifacts_dir(cls, value: str | None) -> str | None:
+        # Absoluta por la misma razón que REPORT_OUTPUT_DIR: una relativa dependería del
+        # directorio de arranque y podría resolverse dentro del repositorio o del webroot.
+        if value is not None and ("\x00" in value or not os.path.isabs(value)):
+            raise ValueError("AGENT_ARTIFACTS_DIR must be an absolute path")
         return value
 
     @field_validator("snmp_credential_key_file")

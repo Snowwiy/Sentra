@@ -129,6 +129,20 @@ def sweep_offline_assets() -> None:
         logger.info("quiet event alerts resolved", extra={"count": resolved})
 
 
+def record_enrollment_expirations() -> None:
+    """Deja en auditoría los paquetes de enrolamiento que caducaron sin usarse.
+
+    Solo registra: un token caducado ya no vale por su fecha, sin escribir nada. Barato (índice
+    parcial sobre los paquetes pendientes) y acotado a 200 filas por pasada.
+    """
+    from app.services.enrollment_token_service import EnrollmentTokenService
+
+    with get_sessionmaker()() as session:
+        count = EnrollmentTokenService(session).record_expired()
+    if count:
+        logger.info("enrollment packages expired", extra={"count": count})
+
+
 # Purga de señales: como mucho una vez cada SIGNAL_PURGE_EVERY (el job corre cada pocos s).
 SIGNAL_PURGE_EVERY = timedelta(minutes=10)
 _last_signal_purge: list[datetime] = []

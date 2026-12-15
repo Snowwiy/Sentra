@@ -236,6 +236,107 @@ export function macosInstallSteps(options: {
   return steps;
 }
 
+// Paquete de enrolamiento por equipo (docs/agent-enrollment.md). Mismo patrón de
+// hostname que el servidor (PACKAGE_HOSTNAME_PATTERN) y nombre de archivo que genera
+// (safe_host_component: solo letras, dígitos y guiones, como mucho 63).
+const PACKAGE_HOSTNAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/;
+const PACKAGE_FILENAME = /^sentra-enrollment-[A-Za-z0-9][A-Za-z0-9-]{0,62}\.conf$/;
+
+/** Nombre del .conf dentro del ZIP, calculado igual que el servidor. */
+export function packageConfName(hostname: string): string {
+  const host = hostname.replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/g, "");
+  return `sentra-enrollment-${host || "HOST"}.conf`;
+}
+
+export function isPackageHostname(value: string): boolean {
+  return PACKAGE_HOSTNAME.test(value);
+}
+
+export type PackagePlatform = "linux" | "windows" | "macos";
+
+/**
+ * Comandos para instalar con el paquete de enrolamiento descargado del panel. El paquete trae
+ * la URL del servidor y el token, así que ningún comando lleva ni el token ni -Server: solo
+ * la ruta del archivo, que el instalador comprueba (plataforma, hostname, caducidad) y borra
+ * al registrarse. El nombre del archivo lo genera el servidor; aun así se valida antes de
+ * ponerlo en un comando.
+ */
+export function packageInstallSteps(options: {
+  platform: PackagePlatform;
+  filename: string;
+  linuxPkg?: InstallPackage;
+  macPkg?: MacInstallPackage;
+  arch?: MacArchitecture;
+  linuxArch?: "amd64" | "arm64";
+}): InstallStep[] {
+  const { platform, filename, linuxPkg = "tarball", macPkg = "pkg", arch = "arm64", linuxArch = "amd64" } = options;
+  if (!PACKAGE_FILENAME.test(filename)) throw new Error("Nombre de paquete no válido");
+
+  if (platform === "windows") {
+    return [
+      {
+        title: `Descomprime el paquete del agente (${WINDOWS_PACKAGE}) y entra en la carpeta`,
+        command:
+          "Expand-Archive -Path .\\sentra-agent-*-windows-x86_64.zip -DestinationPath . -Force; " +
+          "Set-Location .\\sentra-agent-*-windows-x86_64",
+      },
+      {
+        title: "Instala, registra y arranca el servicio con el paquete de enrolamiento (se borra al terminar)",
+        command:
+          "powershell -NoProfile -ExecutionPolicy Bypass -File .\\install-sentra-agent.ps1" +
+          ` -EnrollmentPackage ${psQuote(`..\\${filename}`)}`,
+      },
+      { title: "Comprueba el servicio", command: "Get-Service SentraAgent" },
+    ];
+  }
+  if (platform === "macos") {
+    const name = `sentra-agent-*-macos-${arch}`;
+    const steps: InstallStep[] =
+      macPkg === "pkg"
+        ? [
+            {
+              title: `Instala el paquete (${name}-unsigned.pkg)`,
+              command: `sudo installer -pkg ./${name}-unsigned.pkg -target /`,
+            },
+            {
+              title: "Registra y arranca el agente con el paquete de enrolamiento (se borra al terminar)",
+              command: `sudo /Library/Sentra/Agent/bin/sentra-agent-setup --enrollment-package ${shellQuote(`./${filename}`)}`,
+            },
+          ]
+        : [
+            { title: `Extrae el paquete (${name}.tar.gz)`, command: `tar xzf ${name}.tar.gz` },
+            {
+              title: "Instala, registra y arranca el agente con el paquete de enrolamiento (se borra al terminar)",
+              command: `sudo ./${name}/install-sentra-agent.sh --enrollment-package ${shellQuote(`./${filename}`)}`,
+            },
+          ];
+    steps.push({ title: "Comprueba el servicio", command: "sudo launchctl print system/com.sentra.agent" });
+    return steps;
+  }
+  const tarArch = linuxArch === "arm64" ? "aarch64" : "x86_64";
+  const steps: InstallStep[] =
+    linuxPkg === "tarball"
+      ? [
+          {
+            title: `Extrae el paquete (sentra-agent-<versión>-linux-${tarArch}.tar.gz) y entra en la carpeta`,
+            command: `tar xzf sentra-agent-*-linux-${tarArch}.tar.gz && cd sentra-agent-*-linux-${tarArch}`,
+          },
+          {
+            title: "Instala, registra y arranca el agente con el paquete de enrolamiento (se borra al terminar)",
+            command: `sudo ./install-sentra-agent.sh --enrollment-package ${shellQuote(`../${filename}`)}`,
+          },
+        ]
+      : [
+          { title: "Instala el paquete .deb", command: `sudo apt install ./sentra-agent_*_${linuxArch}.deb` },
+          {
+            title: "Registra y arranca el agente con el paquete de enrolamiento (se borra al terminar)",
+            command: `sudo sentra-agent-setup --enrollment-package ${shellQuote(`./${filename}`)}`,
+          },
+        ];
+  steps.push({ title: "Comprueba el servicio", command: "systemctl status sentra-agent" });
+  return steps;
+}
+
 /** Whole minutes between two ISO timestamps (the token lifetime shown to the operator). */
 export function lifetimeMinutes(createdAt: string, expiresAt: string): number {
   return Math.round((new Date(expiresAt).getTime() - new Date(createdAt).getTime()) / 60_000);

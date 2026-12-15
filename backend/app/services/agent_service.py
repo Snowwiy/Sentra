@@ -318,7 +318,9 @@ class AgentService:
                 return self._recover(recovery, data, transport, client_ip), False
         bootstrap = None
         if enrollment_token is not None:
-            bootstrap = self._tokens.lock_for_enrollment(enrollment_token, data)
+            bootstrap = self._tokens.lock_for_enrollment(
+                enrollment_token, data, transport=transport, client_ip=client_ip
+            )
         else:
             if self._enrollment_key is None:
                 raise ForbiddenError("Agent enrollment is disabled on this server")
@@ -342,8 +344,14 @@ class AgentService:
         # Checked only after the credential, so revocation status is never revealed to
         # callers without one. A rejected enrollment never consumes the token (rollback).
         if existing is not None:
+            # Datos del token antes del rollback (que expira los objetos de la sesión).
+            refused_token = bootstrap
             self._session.rollback()
             self._audit_refused(data, bootstrap is not None, transport, client_ip)
+            if refused_token is not None:
+                # El token no se consume: queda en la auditoría del enrolamiento para que el
+                # administrador vea que ese equipo necesita una recuperación, no un paquete.
+                self._tokens.audit_refused_existing_agent(refused_token)
             if existing.agent_token_revoked_at is not None:
                 raise AgentRevokedError("This agent has been revoked by an operator")
             if existing.archived_at is not None:
@@ -412,6 +420,8 @@ class AgentService:
                 details={
                     "agent_id": str(data.agent_id),
                     "method": asset.agent_credential_source,
+                    "enrollment_id": str(bootstrap.public_id) if bootstrap else None,
+                    "enrollment_kind": bootstrap.kind if bootstrap else None,
                     "transport": transport,
                     "client_ip": client_ip,
                 },

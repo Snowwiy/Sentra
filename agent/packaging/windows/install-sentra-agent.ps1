@@ -12,6 +12,11 @@
     agente -> Windows) en un aviso que no lo muestra, de modo que no queda en el historial de
     PowerShell ni en la línea de comandos de ningún proceso. -TokenFile lo lee de un archivo.
 
+    Con un paquete de enrolamiento generado en el panel para este equipo no hace falta ni
+    -Server ni el token:
+
+        powershell -NoProfile -ExecutionPolicy Bypass -File .\install-sentra-agent.ps1 -EnrollmentPackage ..\sentra-enrollment-EQUIPO.conf
+
     Qué hace (y nada más):
       - comprueba Windows 10/11 o Server 2019+ de 64 bits y la integridad del paquete;
       - copia el runtime (Python embebido) y el agente a "C:\Program Files\Sentra Agent";
@@ -40,6 +45,13 @@
 
 .PARAMETER TokenFile
     Archivo con el token de instalación (alternativa al aviso). Se borra tras enrolar.
+
+.PARAMETER EnrollmentPackage
+    Archivo .conf del paquete de enrolamiento individualizado (Agentes -> Enrolamientos, ZIP
+    SENTRA-Agent-Windows-<EQUIPO>-x64.zip). Trae la URL del servidor y un token de un solo uso
+    válido solo para este equipo, esta plataforma y esta arquitectura; caduca a los 15
+    minutos de generarlo. Se comprueba antes de tocar nada y se borra al enrolar o si el
+    servidor lo rechaza. No se combina con -TokenFile. Ver docs/agent-enrollment.md.
 
 .PARAMETER Upgrade
     Sustituye runtime y agente conservando configuración, identidad y token individual.
@@ -74,6 +86,7 @@
 param(
     [string]$Server,
     [string]$TokenFile,
+    [string]$EnrollmentPackage,
     [switch]$Upgrade,
     [switch]$Reenroll,
     [ValidateSet('Virtual', 'LocalSystem')]
@@ -162,7 +175,10 @@ function Test-PackageIntegrity([string]$PackageDir) {
         if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw "línea no válida en MANIFEST.sha256: $line" }
         $expected = $Matches[1]
         $relative = $Matches[2]
-        if ($relative -match '(^|/)\.\.(/|$)' -or $relative.StartsWith('/')) { throw "ruta no válida en MANIFEST.sha256: $relative" }
+        # El build escribe rutas relativas con "/" (as_posix). Se rechaza también "\" y ":":
+        # "..\x" escapaba del paquete porque Join-Path lo resuelve en Windows, y ":" permite
+        # unidades ("C:") y flujos alternativos NTFS ("a.py:stream"). (Enrollment Fix1)
+        if ($relative -match '(^|/)\.\.(/|$)' -or $relative.StartsWith('/') -or $relative.Contains('\') -or $relative.Contains(':')) { throw "ruta no válida en MANIFEST.sha256: $relative" }
         $path = Join-Path $PackageDir ($relative -replace '/', '\')
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "falta el archivo del paquete: $relative" }
         $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -492,6 +508,25 @@ function Invoke-Install {
     }
     Write-Step "paquete verificado ($files archivos)"
 
+    # Paquete de enrolamiento por equipo: se valida antes de tocar nada (formato, plataforma,
+    # hostname de este equipo y caducidad) y aporta la URL del servidor. El token nunca pasa
+    # por aquí: winsetup solo devuelve la parte pública y el token va directo a state\.
+    if ($EnrollmentPackage) {
+        if ($TokenFile) { Stop-Install 'usa -EnrollmentPackage o -TokenFile, no los dos' }
+        if (-not (Test-Path -LiteralPath $EnrollmentPackage -PathType Leaf)) { Stop-Install "no existe el paquete de enrolamiento: $EnrollmentPackage" }
+        $EnrollmentPackage = (Resolve-Path -LiteralPath $EnrollmentPackage).Path
+        try {
+            $packageInfo = Invoke-Winsetup -Python $python -Arguments @('check-package', '--file', $EnrollmentPackage, '--delete-if-expired')
+        } catch {
+            Stop-Install $_.Exception.Message
+        }
+        if ($Server -and $Server.TrimEnd('/') -ne $packageInfo.server_url) {
+            Stop-Install "-Server ($Server) no coincide con el servidor del paquete ($($packageInfo.server_url))"
+        }
+        $Server = $packageInfo.server_url
+        Write-Step "paquete de enrolamiento para $($packageInfo.hostname) (caduca $($packageInfo.expires_at) UTC)"
+    }
+
     $programFiles = [Environment]::GetFolderPath('ProgramFiles')
     $programData = [Environment]::GetFolderPath('CommonApplicationData')
     $planArgs = @('plan', '--program-files', $programFiles, '--program-data', $programData)
@@ -517,13 +552,13 @@ function Invoke-Install {
     # identidad sin token individual, o un cambio de cuenta (el token cifrado con DPAPI para
     # la cuenta anterior no se puede descifrar con la nueva).
     $hasToken = Test-IdentityHasToken $plan.identity_file
-    $needToken = $Reenroll -or [bool]$TokenFile -or $accountChanged -or -not $hasToken
-    if ($Upgrade -and -not $Reenroll -and -not $TokenFile -and -not $accountChanged) { $needToken = $false }
+    $needToken = $Reenroll -or [bool]$TokenFile -or [bool]$EnrollmentPackage -or $accountChanged -or -not $hasToken
+    if ($Upgrade -and -not $Reenroll -and -not $TokenFile -and -not $EnrollmentPackage -and -not $accountChanged) { $needToken = $false }
     if ($accountChanged) { Write-Warn "la cuenta del servicio cambia de '$($existing.StartName)' a '$expectedStartName': hará falta un token nuevo" }
 
     # El token se pide (o se valida) antes de tocar nada: cancelar aquí no deja nada a medias.
     $secureToken = $null
-    if ($needToken) {
+    if ($needToken -and -not $EnrollmentPackage) {
         if ($TokenFile) {
             if (-not (Test-Path -LiteralPath $TokenFile -PathType Leaf)) { Stop-Install "no existe el archivo de token: $TokenFile" }
             $TokenFile = (Resolve-Path -LiteralPath $TokenFile).Path
@@ -576,7 +611,9 @@ function Invoke-Install {
         # El token llega al servicio en un archivo dentro de state\ (ACL: SYSTEM,
         # Administradores y el servicio). El servicio lo borra al resolverse el enrolamiento.
         try {
-            if ($TokenFile) {
+            if ($EnrollmentPackage) {
+                Invoke-Winsetup -Python $python -Arguments @('stage-package', '--source', $EnrollmentPackage, '--dest', $plan.token_file) | Out-Null
+            } elseif ($TokenFile) {
                 Invoke-Winsetup -Python $python -Arguments @('stage-token', '--source', $TokenFile, '--dest', $plan.token_file) | Out-Null
             } else {
                 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
@@ -607,6 +644,12 @@ function Invoke-Install {
     if ($needToken) {
         Write-Step 'enrolando con el servidor...'
         $status = Wait-Enrollment -Plan $plan -TimeoutSeconds $EnrollTimeoutSeconds
+        # Un paquete enrolado o rechazado no vuelve a servir: se borra. Si el servidor no
+        # responde se conserva (el servicio reintenta con la copia protegida de state\).
+        if ($EnrollmentPackage -and @('enrolled', 'already_enrolled', 'rejected') -contains $status.state -and (Test-Path -LiteralPath $EnrollmentPackage)) {
+            Remove-Item -LiteralPath $EnrollmentPackage -Force
+            Write-Step "paquete de enrolamiento borrado: $EnrollmentPackage"
+        }
         switch ($status.state) {
             { @('enrolled', 'already_enrolled') -contains $_ } {
                 Write-Step $status.message

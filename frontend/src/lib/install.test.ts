@@ -9,6 +9,9 @@ import {
   shellQuote,
   timeLeft,
   windowsInstallSteps,
+  isPackageHostname,
+  packageConfName,
+  packageInstallSteps,
 } from "./install";
 
 // Test value only: the right shape, never issued by a server.
@@ -150,5 +153,57 @@ describe("token lifetime", () => {
     expect(timeLeft(expires, Date.parse("2026-10-04T10:00:00Z"))).toBe("15:00");
     expect(timeLeft(expires, Date.parse("2026-10-04T10:14:55Z"))).toBe("0:05");
     expect(timeLeft(expires, Date.parse("2026-10-04T10:15:00Z"))).toBeNull();
+  });
+});
+
+describe("packageInstallSteps", () => {
+  const filename = "sentra-enrollment-PC-ANA.conf";
+  const text = (steps: { command: string }[]) => steps.map((s) => s.command).join("\n");
+
+  it("uses only the package path: no token and no server in any command", () => {
+    const windows = text(packageInstallSteps({ platform: "windows", filename }));
+    expect(windows).toContain("-File .\\install-sentra-agent.ps1 -EnrollmentPackage '..\\sentra-enrollment-PC-ANA.conf'");
+    expect(windows).not.toContain("-Server");
+    const linux = text(packageInstallSteps({ platform: "linux", filename }));
+    expect(linux).toContain("sudo ./install-sentra-agent.sh --enrollment-package '../sentra-enrollment-PC-ANA.conf'");
+    expect(linux).not.toContain("--server");
+    const deb = text(packageInstallSteps({ platform: "linux", filename, linuxPkg: "deb" }));
+    expect(deb).toContain("sudo sentra-agent-setup --enrollment-package './sentra-enrollment-PC-ANA.conf'");
+    const mac = text(packageInstallSteps({ platform: "macos", filename }));
+    expect(mac).toContain(
+      "sudo /Library/Sentra/Agent/bin/sentra-agent-setup --enrollment-package './sentra-enrollment-PC-ANA.conf'",
+    );
+    const macTar = text(packageInstallSteps({ platform: "macos", filename, macPkg: "tarball", arch: "x86_64" }));
+    expect(macTar).toContain("sudo ./sentra-agent-*-macos-x86_64/install-sentra-agent.sh --enrollment-package");
+  });
+
+  it("refuses a file name that is not one the server generates", () => {
+    for (const bad of [
+      "x.conf",
+      "sentra-enrollment-a b.conf",
+      "sentra-enrollment-x'; rm -rf ~.conf",
+      "../sentra-enrollment-x.conf",
+      "sentra-enrollment-a.b.conf",
+    ]) {
+      expect(() => packageInstallSteps({ platform: "linux", filename: bad })).toThrow();
+    }
+  });
+
+  it("uses the arm64 Linux artifacts when the package is for arm64", () => {
+    const tar = text(packageInstallSteps({ platform: "linux", filename, linuxArch: "arm64" }));
+    expect(tar).toContain("tar xzf sentra-agent-*-linux-aarch64.tar.gz");
+    const deb = text(packageInstallSteps({ platform: "linux", filename, linuxPkg: "deb", linuxArch: "arm64" }));
+    expect(deb).toContain("sudo apt install ./sentra-agent_*_arm64.deb");
+  });
+
+  it("names the .conf like the server", () => {
+    expect(packageConfName("srv_01.corp.local")).toBe("sentra-enrollment-srv-01-corp-local.conf");
+    expect(packageConfName("...")).toBe("sentra-enrollment-HOST.conf");
+  });
+
+  it("validates hostnames like the server", () => {
+    expect(isPackageHostname("PC-ANA")).toBe(true);
+    expect(isPackageHostname("mac-ana.local")).toBe(true);
+    for (const bad of ["", "-pc", "pc ana", "pc\nx", 'pc"']) expect(isPackageHostname(bad)).toBe(false);
   });
 });

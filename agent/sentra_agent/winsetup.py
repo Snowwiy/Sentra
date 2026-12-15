@@ -27,6 +27,13 @@ from urllib.parse import urlsplit
 
 from sentra_agent.config import insecure_url_reason
 from sentra_agent.enrollment import STATUS_FILE
+from sentra_agent.enrollment_package import (
+    EnrollmentPackage,
+    PackageError,
+    PackageExpiredError,
+    check_for_this_host,
+    read_package,
+)
 from sentra_agent.identity import FORMAT_VERSION, IDENTITY_FILE, write_atomic
 from sentra_agent.isolation.policy import PolicyError, render_default_policy
 from sentra_agent.winservice import DISPLAY_NAME, SERVICE_NAME
@@ -107,6 +114,54 @@ def stage_token(source: Path, dest: Path) -> None:
     """
     token = read_enrollment_token(source)
     write_atomic(dest, token, private=False)
+
+
+def _validated_package(
+    path: Path, hostname: str | None, delete_if_expired: bool, machine: str | None
+) -> EnrollmentPackage:
+    try:
+        package = read_package(path)
+        check_for_this_host(package, "windows", hostname, machine=machine)
+    except PackageExpiredError as exc:
+        if delete_if_expired:
+            path.unlink(missing_ok=True)
+            raise SetupError(f"{exc} (the expired package was deleted)") from exc
+        raise SetupError(str(exc)) from exc
+    except PackageError as exc:
+        raise SetupError(str(exc)) from exc
+    reason = insecure_url_reason(normalize_server_url(package.server_url).url)
+    if reason is not None:
+        raise SetupError(reason)
+    return package
+
+
+def check_package(
+    path: Path,
+    hostname: str | None = None,
+    delete_if_expired: bool = False,
+    machine: str | None = None,
+) -> dict[str, Any]:
+    """Valida un paquete de enrolamiento para ESTE equipo Windows y devuelve su parte pública.
+
+    Nunca devuelve el token: el instalador solo necesita la URL del servidor (que pasa por las
+    mismas reglas que -Server) y los datos para informar al operador. Un paquete caducado no
+    puede servir a nadie: con `delete_if_expired` se borra en lugar de dejar el token en disco.
+    """
+    package = _validated_package(path, hostname, delete_if_expired, machine)
+    return {**package.public(), "server_url": normalize_server_url(package.server_url).url}
+
+
+def stage_package(
+    source: Path, dest: Path, hostname: str | None = None, machine: str | None = None
+) -> None:
+    """Deja el token del paquete donde lo lee el servicio (igual que stage_token).
+
+    Vuelve a validar el paquete: entre la comprobación inicial y este paso el instalador ha
+    copiado archivos y el paquete podría haber caducado o haberse sustituido. Se lee UNA vez
+    y se escribe el token de esa misma lectura (sin ventana entre validar y copiar).
+    """
+    package = _validated_package(source, hostname, False, machine)
+    write_atomic(dest, package.token, private=False)
 
 
 def service_sid(name: str) -> str:
@@ -388,6 +443,14 @@ def main(argv: list[str] | None = None) -> int:
     stage_cmd = commands.add_parser("stage-token", help="validate and place a token file")
     stage_cmd.add_argument("--source", type=Path, required=True)
     stage_cmd.add_argument("--dest", type=Path, required=True)
+    pkg_cmd = commands.add_parser("check-package", help="validate a per-host enrollment package")
+    pkg_cmd.add_argument("--file", type=Path, required=True)
+    pkg_cmd.add_argument("--delete-if-expired", action="store_true")
+    stage_pkg_cmd = commands.add_parser(
+        "stage-package", help="validate a package and place its token for the service"
+    )
+    stage_pkg_cmd.add_argument("--source", type=Path, required=True)
+    stage_pkg_cmd.add_argument("--dest", type=Path, required=True)
     import_cmd = commands.add_parser("import-identity", help="reuse a manual agent_id")
     import_cmd.add_argument("--source", type=Path, required=True)
     import_cmd.add_argument("--dest", type=Path, required=True)
@@ -406,6 +469,11 @@ def main(argv: list[str] | None = None) -> int:
             result = {"valid": True}
         elif args.command == "stage-token":
             stage_token(args.source, args.dest)
+            result = {"staged": True}
+        elif args.command == "check-package":
+            result = check_package(args.file, delete_if_expired=args.delete_if_expired)
+        elif args.command == "stage-package":
+            stage_package(args.source, args.dest)
             result = {"staged": True}
         else:
             result = import_identity(args.source, args.dest)

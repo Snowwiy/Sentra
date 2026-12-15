@@ -585,3 +585,23 @@ class SiemSavedSearchNotFoundError(NotFoundError):
 class LiveStreamLimitError(RateLimitedError):
     # Fase 7F.7: demasiados streams del Live SOC abiertos (por usuario o en este proceso).
     code = "live_stream_limit"
+
+
+class EnrollmentTargetUnsupportedError(SentraError):
+    # Enrolamiento por equipo: combinación plataforma/arquitectura sin agente real
+    # (app/core/agent_platforms.py). No se emite token para algo que no se puede instalar.
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    code = "enrollment_target_unsupported"
+
+
+class EnrollmentServerUrlError(SentraError):
+    # La URL del servidor del paquete no es la conexión autorizada (AGENT_SERVER_URL), o en
+    # producción falta esa configuración.
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    code = "enrollment_server_url_not_allowed"
+
+
+class EnrollmentConsumedError(ConflictError):
+    # Generar otro paquete para un enrolamiento ya consumido no recupera esa identidad: la
+    # recuperación es una operación aparte (autorización de recuperación del activo).
+    code = "enrollment_already_consumed"
