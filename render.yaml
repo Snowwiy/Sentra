@@ -1,0 +1,60 @@
+services:
+  - type: web
+    name: sentra-api-demo
+    runtime: python
+    region: oregon
+    plan: free
+    rootDir: backend
+    autoDeployTrigger: 'off'
+    buildCommand: python -m pip install -r requirements.txt
+    # Free web services run the migration during startup.
+    startCommand: >-
+      DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url;
+      print(make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg")
+      .update_query_dict({"sslmode": "require"}).render_as_string(hide_password=False))')" &&
+      export DATABASE_URL ALLOWED_HOSTS="$RENDER_EXTERNAL_HOSTNAME" &&
+      python -m alembic upgrade head &&
+      exec python -m uvicorn app.main:app --no-proxy-headers --host 0.0.0.0 --port "$PORT"
+    healthCheckPath: /api/v1/health/ready
+    envVars:
+      - key: PYTHON_VERSION
+        value: '3.12.14'
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sentra-demo-db
+          property: connectionString
+      - key: DB_POOL_SIZE
+        value: '2'
+      - key: DB_MAX_OVERFLOW
+        value: '2'
+      - key: DB_STATEMENT_TIMEOUT_SECONDS
+        value: '15'
+      - key: SESSION_COOKIE_SECURE
+        value: 'true'
+      - key: TRUSTED_PROXIES
+        value: ''
+      - key: BACKGROUND_JOBS_ENABLED
+        value: 'false'
+      - key: DISCOVERY_ALLOW_PUBLIC_NETWORKS
+        value: 'false'
+      - key: RESPONSE_ENABLED
+        value: 'false'
+      - key: NETWORK_RESPONSE_ENABLED
+        value: 'false'
+      - key: METRICS_ENABLED
+        value: 'false'
+      - key: REPORT_ENABLED
+        value: 'false'
+      - key: AI_ENABLED
+        value: 'false'
+
+databases:
+  - name: sentra-demo-db
+    region: oregon
+    plan: free
+    postgresMajorVersion: '18'
+    databaseName: sentra_demo
+    user: sentra_demo
+    ipAllowList: []
